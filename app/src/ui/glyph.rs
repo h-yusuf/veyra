@@ -268,9 +268,9 @@ pub fn bitmap(g: &Glyph, color: bool, appearance: &NSAppearance) -> Retained<NSI
     img
 }
 
-/// State dot colour: the internet check if enabled, else the interface link.
+/// State dot colour: the internet check once it has answered, else the interface link.
 fn online(st: &State, p: &Prefs) -> bool {
-    if p.on("network.check") { st.conn.online } else { st.net.link_up }
+    if p.on("network.check") && st.conn.probed { st.conn.online } else { st.net.link_up }
 }
 
 /// Adaptive menu bar updates: the value a module's widget is judged by, and
@@ -472,6 +472,9 @@ mod tests {
         p.set("network.check", 1);
         st.conn.online = false;
         st.net.link_up = true;
+        // Before the first probe answers, the dot follows the link.
+        assert!(matches!(widget(Module::Network, Widget::State, &st, &p), Some(Glyph::Dot { online: true })));
+        st.conn.probed = true;
         assert!(matches!(widget(Module::Network, Widget::State, &st, &p), Some(Glyph::Dot { online: false })));
         p.set("network.check", 0);
         assert!(matches!(widget(Module::Network, Widget::State, &st, &p), Some(Glyph::Dot { online: true })));
@@ -481,6 +484,7 @@ mod tests {
     fn significance_jumps_on_offline() {
         let p = Prefs::in_memory();
         let mut st = State::default();
+        st.conn.probed = true;
         st.conn.online = true;
         let on = significance(Module::Network, &st, &p).0;
         st.conn.online = false;

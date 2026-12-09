@@ -4,6 +4,7 @@
 use super::{glyph, panel, panel::PanelView};
 use crate::engine::{self, Control, Module, MODULES};
 use crate::prefs::{self, Prefs};
+use crate::widgets;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
@@ -226,12 +227,12 @@ fn observe_sleep() {
 /// Re-read preferences and apply them everywhere (engine, menu bar, timer).
 pub fn apply_prefs(mtm: MainThreadMarker) {
     let fast = FAST.with(|c| c.get());
-    let (ctl, dock, has_glyph, has_battery) = {
+    let (ctl, dock, has_widgets) = {
         let p = prefs::lock();
-        let st = engine::state();
-        // No active widget with anything to draw → hide the item, module stays enabled.
-        (control_from(&p, fast), p.on("general.dock"), MODULES.map(|m| glyph::build(m, &st, &p).is_some()), st.hw.has_battery)
+        // No active widget → hide the item, module stays enabled.
+        (control_from(&p, fast), p.on("general.dock"), MODULES.map(|m| !widgets::active(m, &p).is_empty()))
     };
+    let has_battery = engine::state().hw.has_battery;
     engine::update(|c| {
         let keep = (c.popover, c.settings_open, c.paused);
         *c = Control { popover: keep.0, settings_open: keep.1, paused: keep.2, gen: c.gen, ..ctl.clone() };
@@ -243,7 +244,7 @@ pub fn apply_prefs(mtm: MainThreadMarker) {
         let Some(u) = u.as_mut() else { return };
         for m in MODULES {
             let i = m.index();
-            let vis = ctl.show[i] && has_glyph[i] && (m != Module::Battery || has_battery);
+            let vis = ctl.show[i] && has_widgets[i] && (m != Module::Battery || has_battery);
             if u.shown[i] != vis {
                 u.items[i].setVisible(vis);
                 u.shown[i] = vis;
@@ -294,20 +295,27 @@ pub fn refresh(force: bool) {
                     continue;
                 }
             }
-            let Some(g) = glyph::build(m, &st, &p) else { continue };
-            let key = format!("{color}{g:?}");
+            // Active widgets can have nothing to draw (no data yet / any more):
+            // hide the item instead of leaving a stale image.
+            let g = glyph::build(m, &st, &p);
+            if u.items[i].isVisible() != g.is_some() {
+                u.items[i].setVisible(g.is_some());
+                u.keys[i].clear();
+            }
+            let (Some(g), Some(b)) = (g, u.items[i].button(mtm)) else { continue };
+            let appearance = b.effectiveAppearance();
+            // Appearance in the key: non-template images (colour mode, State dot) must re-render on light/dark flips.
+            let key = format!("{color}{}{g:?}", appearance.name());
             if key != u.keys[i] {
-                if let Some(b) = u.items[i].button(mtm) {
-                    // Pre-rendered bitmap: the menu bar's snapshots only composite pixels.
-                    let img = glyph::bitmap(&g, color, &b.effectiveAppearance());
-                    b.setImage(Some(&img));
-                    // Width changes relayout the whole menu bar: grow at once,
-                    // shrink only when noticeably narrower.
-                    let w = img.size().width + 6.0;
-                    let cur = u.items[i].length();
-                    if w > cur || w < cur - 6.0 {
-                        u.items[i].setLength(w);
-                    }
+                // Pre-rendered bitmap: the menu bar's snapshots only composite pixels.
+                let img = glyph::bitmap(&g, color, &appearance);
+                b.setImage(Some(&img));
+                // Width changes relayout the whole menu bar: grow at once,
+                // shrink only when noticeably narrower.
+                let w = img.size().width + 6.0;
+                let cur = u.items[i].length();
+                if w > cur || w < cur - 6.0 {
+                    u.items[i].setLength(w);
                 }
                 u.keys[i] = key;
                 u.last_val[i] = glyph::significance(m, &st, &p).0;
