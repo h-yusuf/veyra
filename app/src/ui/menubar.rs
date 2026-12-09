@@ -119,6 +119,8 @@ pub struct Ui {
     pub items: Vec<Retained<NSStatusItem>>,
     pub shown: [bool; 8],
     keys: Vec<String>,
+    /// Appearance name each item's image was last drawn for.
+    last_app: Vec<String>,
     pub popover: Retained<NSPopover>,
     pub panel: Retained<PanelView>,
     pub target: Retained<AppDelegate>,
@@ -142,7 +144,8 @@ pub fn control_from(p: &Prefs, fast: bool) -> Control {
     let mut show = [false; 8];
     let mut intervals_ms = [1000; 8];
     for m in MODULES {
-        show[m.index()] = p.on(&format!("{}.show", m.key()));
+        // No active widget → hidden, so it stops sampling too (the pref stays on).
+        show[m.index()] = p.on(&format!("{}.show", m.key())) && !widgets::active(m, p).is_empty();
         intervals_ms[m.index()] = p.get(&format!("{}.interval", m.key())).max(250) as u32;
     }
     Control {
@@ -194,6 +197,7 @@ fn setup(target: &AppDelegate) {
             items: items.into_iter().map(|i| i.unwrap()).collect(),
             shown: [false; 8],
             keys: vec![String::new(); 8],
+            last_app: vec![String::new(); 8],
             popover,
             panel,
             target,
@@ -288,7 +292,10 @@ pub fn refresh(force: bool) {
             if !u.shown[i] {
                 continue;
             }
-            if let (Some((scale, max_age)), false) = (adaptive, force) {
+            // Never gate an item that is hidden (data returned) or drawn for another appearance (light/dark flip).
+            let app = u.items[i].button(mtm).map(|b| b.effectiveAppearance().name().to_string()).unwrap_or_default();
+            let settled = u.items[i].isVisible() && app == u.last_app[i];
+            if let (Some((scale, max_age)), false, true) = (adaptive, force, settled) {
                 let (v, threshold) = glyph::significance(m, &st, &p);
                 let fresh = u.last_draw[i].elapsed() < max_age;
                 if fresh && (v - u.last_val[i]).abs() < threshold * scale {
@@ -318,6 +325,7 @@ pub fn refresh(force: bool) {
                     u.items[i].setLength(w);
                 }
                 u.keys[i] = key;
+                u.last_app[i] = app;
                 u.last_val[i] = glyph::significance(m, &st, &p).0;
                 u.last_draw[i] = Instant::now();
                 if std::env::var_os("VEYRA_DIAG").is_some() {
