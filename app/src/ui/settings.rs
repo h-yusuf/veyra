@@ -2,7 +2,7 @@
 //! and one pane per section built from a declarative row table.
 
 use super::menubar;
-use crate::engine::{self, COLLS};
+use crate::engine::{self, Module, COLLS};
 use crate::format;
 use crate::prefs;
 use objc2::rc::Retained;
@@ -12,7 +12,7 @@ use objc2_app_kit::{
     NSApplication, NSBackingStoreType, NSButton, NSColor, NSControlTextEditingDelegate, NSFont, NSImage, NSImageView,
     NSLayoutAttribute, NSPopUpButton, NSScrollView, NSSplitViewController, NSSplitViewItem, NSStackView, NSSwitch,
     NSTableCellView, NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle,
-    NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSViewController, NSWindow, NSWindowDelegate,
+    NSTextField, NSUserInterfaceItemIdentification, NSUserInterfaceLayoutOrientation, NSView, NSViewController, NSWindow, NSWindowDelegate,
     NSWindowStyleMask,
 };
 use objc2_foundation::{NSBundle, NSError, NSIndexSet, NSInteger, NSNotification, NSObject, NSObjectProtocol, NSSize, NSString};
@@ -39,12 +39,16 @@ pub const PANES: [(&str, &str); 13] = [
 const PERFORMANCE: usize = 11;
 
 pub enum Ctl {
+    /// Stats-style widget strip (picker.rs).
+    Widgets(Module),
     Toggle(&'static str),
     Choice(&'static str, &'static [(&'static str, i32)]),
     LaunchAtLogin,
     Reset,
     Quit,
     Note(&'static str),
+    /// One checkbox per sensor / device for a string-list pref.
+    Pick(&'static str),
     FanNote,
     Diag,
     About,
@@ -76,28 +80,39 @@ pub const ROWS: &[Row] = &[
     Row { pane: 1, label: "Battery", ctl: Ctl::Toggle("battery.show") },
     Row { pane: 1, label: "Bluetooth", ctl: Ctl::Toggle("bluetooth.show") },
     Row { pane: 1, label: "", ctl: Ctl::Note("Hidden modules stop sampling. Hold ⌘ and drag items in the menu bar to reorder them.") },
+    Row { pane: 2, label: "", ctl: Ctl::Widgets(Module::Cpu) },
+    Row { pane: 2, label: "Per-core bars", ctl: Ctl::Toggle("cpu.percore") },
     Row { pane: 2, label: "Update interval", ctl: Ctl::Choice("cpu.interval", IV_FAST) },
     Row { pane: 2, label: "Top processes", ctl: Ctl::Choice("cpu.top", TOP) },
     Row { pane: 2, label: "", ctl: Ctl::Note("Frequency is not exposed by public macOS interfaces on Apple Silicon and is shown as not available.") },
+    Row { pane: 3, label: "", ctl: Ctl::Widgets(Module::Gpu) },
     Row { pane: 3, label: "Update interval", ctl: Ctl::Choice("gpu.interval", IV_FAST) },
+    Row { pane: 4, label: "", ctl: Ctl::Widgets(Module::Memory) },
     Row { pane: 4, label: "Value", ctl: Ctl::Choice("memory.value", &[("Used %", 0), ("Used GB", 1), ("Pressure %", 2)]) },
     Row { pane: 4, label: "Update interval", ctl: Ctl::Choice("memory.interval", IV_FAST) },
     Row { pane: 4, label: "Top processes", ctl: Ctl::Choice("memory.top", TOP) },
+    Row { pane: 5, label: "", ctl: Ctl::Widgets(Module::Network) },
     Row { pane: 5, label: "Units", ctl: Ctl::Choice("network.units", &[("Bytes (MB/s)", 0), ("Bits (Mb/s)", 1)]) },
     Row { pane: 5, label: "Update interval", ctl: Ctl::Choice("network.interval", IV_FAST) },
     Row { pane: 5, label: "Top processes", ctl: Ctl::Choice("network.top", TOP) },
     Row { pane: 5, label: "Internet check", ctl: Ctl::Toggle("network.check") },
     Row { pane: 5, label: "Show public IP", ctl: Ctl::Toggle("network.publicip") },
     Row { pane: 5, label: "", ctl: Ctl::Note("The active interface is detected automatically. macOS hides the Wi-Fi name unless Location access is granted. Internet check opens one TCP connection to 1.1.1.1 (no data sent) every 5 s, every second while the popover is open. Public IP asks ipinfo.io every 10 minutes. Per-app traffic uses macOS nettop only while the Network popover is open.") },
+    Row { pane: 6, label: "", ctl: Ctl::Widgets(Module::Storage) },
     Row { pane: 6, label: "Update interval", ctl: Ctl::Choice("storage.interval", IV_SLOW) },
+    Row { pane: 7, label: "", ctl: Ctl::Widgets(Module::Battery) },
     Row { pane: 7, label: "Update interval", ctl: Ctl::Choice("battery.interval", IV_SLOW) },
+    Row { pane: 8, label: "", ctl: Ctl::Widgets(Module::Sensors) },
     Row { pane: 8, label: "Menu bar shows", ctl: Ctl::Choice("sensors.source", &[("CPU average", 0), ("CPU hottest", 1), ("GPU", 2), ("Battery", 3), ("SSD", 4)]) },
     Row { pane: 8, label: "Temperature unit", ctl: Ctl::Choice("sensors.unit", &[("Celsius", 0), ("Fahrenheit", 1)]) },
     Row { pane: 8, label: "Update interval", ctl: Ctl::Choice("sensors.interval", IV_SLOW) },
     Row { pane: 8, label: "Show fans", ctl: Ctl::FanNote },
+    Row { pane: 8, label: "Stack widget", ctl: Ctl::Pick("sensors.list") },
     Row { pane: 8, label: "", ctl: Ctl::Note("Only sensors this Mac actually reports are listed. Nothing is estimated.") },
+    Row { pane: 9, label: "", ctl: Ctl::Widgets(Module::Bluetooth) },
     Row { pane: 9, label: "Enable Bluetooth module", ctl: Ctl::Toggle("bluetooth.show") },
     Row { pane: 9, label: "Update interval", ctl: Ctl::Choice("bluetooth.interval", IV_VSLOW) },
+    Row { pane: 9, label: "Stack widget", ctl: Ctl::Pick("bluetooth.list") },
     Row { pane: 9, label: "", ctl: Ctl::Note("Off by default to save energy. macOS asks for Bluetooth permission the first time.") },
     Row { pane: 10, label: "Colored usage levels", ctl: Ctl::Toggle("appearance.color") },
     Row { pane: 10, label: "Show labels", ctl: Ctl::Toggle("appearance.labels") },
@@ -248,6 +263,23 @@ define_class!(
             }
         }
 
+        #[unsafe(method(pick:))]
+        fn pick(&self, b: &NSButton) {
+            let (Some(Row { ctl: Ctl::Pick(k), .. }), Some(id)) = (ROWS.get(b.tag() as usize), b.identifier()) else { return };
+            let id = id.to_string();
+            {
+                let mut p = prefs::lock();
+                let mut v = p.list(k);
+                v.retain(|x| *x != id);
+                if b.state() == 1 {
+                    v.push(id);
+                }
+                p.set_list(k, v);
+                p.save();
+            }
+            menubar::apply_prefs(self.mtm());
+        }
+
         #[unsafe(method(loginToggle:))]
         fn login_toggle(&self, s: &NSSwitch) {
             if let Err(e) = set_login(s.state() == 1) {
@@ -391,6 +423,14 @@ impl Settings {
         let mtm = self.mtm();
         let p = prefs::lock();
         let v: Retained<NSView> = match &row.ctl {
+            Ctl::Widgets(m) => {
+                drop(p);
+                super::picker::strip(*m, mtm)
+            }
+            Ctl::Pick(k) => {
+                drop(p);
+                return Some(self.pick_list(i, k));
+            }
             Ctl::Toggle(k) => {
                 let s = NSSwitch::new(mtm);
                 s.setState(p.on(k) as isize);
@@ -473,6 +513,50 @@ impl Settings {
             }
         };
         Some(v)
+    }
+
+    /// Checkboxes for the sensors / devices the engine currently reports, in a
+    /// scroll view (Apple Silicon reports dozens of temperature sensors).
+    fn pick_list(&self, i: usize, key: &str) -> Retained<NSView> {
+        let mtm = self.mtm();
+        let items: Vec<(String, String)> = {
+            let st = engine::state();
+            if key == "sensors.list" {
+                st.sensors.temps.iter().map(|s| (s.key.clone(), format!("{} {}", s.group.title(), s.key))).collect()
+            } else {
+                st.bt.devices.iter().map(|d| (d.name.clone(), d.name.clone())).collect()
+            }
+        };
+        if items.is_empty() {
+            let l = NSTextField::labelWithString(&ns("Nothing reported yet."), mtm);
+            l.setTextColor(Some(&NSColor::secondaryLabelColor()));
+            return Retained::into_super(Retained::into_super(l));
+        }
+        let on = prefs::lock().list(key);
+        let stack = NSStackView::new(mtm);
+        stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+        stack.setAlignment(NSLayoutAttribute::Leading);
+        stack.setSpacing(4.0);
+        for (id, title) in items {
+            let b = unsafe { NSButton::checkboxWithTitle_target_action(&ns(&title), Some(self), Some(sel!(pick:)), mtm) };
+            b.setState(on.contains(&id) as isize);
+            b.setTag(i as isize);
+            b.setIdentifier(Some(&ns(&id)));
+            stack.addArrangedSubview(&b);
+        }
+        let size = stack.fittingSize();
+        stack.setFrameSize(size);
+        let scroll = NSScrollView::new(mtm);
+        scroll.setDocumentView(Some(&stack));
+        scroll.setDrawsBackground(false);
+        scroll.setHasVerticalScroller(true);
+        scroll.setAutohidesScrollers(true);
+        scroll.widthAnchor().constraintEqualToConstant(220.0).setActive(true);
+        let visible = size.height.min(150.0);
+        scroll.heightAnchor().constraintEqualToConstant(visible).setActive(true);
+        // The stack isn't flipped: start scrolled to the top.
+        scroll.contentView().scrollToPoint(objc2_foundation::NSPoint::new(0.0, size.height - visible));
+        Retained::into_super(scroll)
     }
 
     fn show_pane(&self, idx: usize) {

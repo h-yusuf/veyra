@@ -42,7 +42,6 @@ impl Widget {
         }
     }
 
-    #[allow(dead_code)] // used by the Settings widget strip (Task 5)
     pub fn name(self) -> &'static str {
         match self {
             Widget::Label => "Label widget",
@@ -90,7 +89,6 @@ pub fn active(m: Module, p: &Prefs) -> Vec<Widget> {
     v.into_iter().map(|(_, w)| w).collect()
 }
 
-#[allow(dead_code)] // used by the Settings widget strip (Task 5)
 pub fn set_active(m: Module, w: Widget, on: bool, p: &mut Prefs) {
     let mut list = active(m, p);
     list.retain(|&x| x != w);
@@ -102,7 +100,6 @@ pub fn set_active(m: Module, w: Widget, on: bool, p: &mut Prefs) {
 }
 
 /// `order` is the full new active list; widgets not in it are switched off.
-#[allow(dead_code)] // used by the Settings widget strip (Task 5)
 pub fn reorder(m: Module, order: &[Widget], p: &mut Prefs) {
     for &w in catalog(m) {
         let pos = order.iter().position(|&x| x == w).map_or(0, |i| i as i32 + 1);

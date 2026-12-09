@@ -679,6 +679,35 @@ fn scaled(mut v: Vec<f32>) -> Vec<f32> {
     v
 }
 
+/// A State with every module's metrics present (tests, Settings strip previews).
+pub fn sample() -> State {
+    use crate::collect::{bluetooth::BtDevice, sensors::{Group, Sensor}, storage::Volume};
+    let mut st = State::default();
+    st.cpu.total = 0.3;
+    st.cpu.system = 0.1;
+    st.cpu.user = 0.2;
+    st.gpu.available = true;
+    st.gpu.util = 0.5;
+    st.mem.total = 16 << 30;
+    st.mem.used = 9 << 30;
+    st.mem.free = 7 << 30;
+    st.mem.app = 5 << 30;
+    st.mem.wired = 3 << 30;
+    st.mem.compressed = 1 << 30;
+    st.disk.volumes = vec![Volume { total: 500_000_000_000, available: 200_000_000_000, root: true, ..Default::default() }];
+    st.hw.has_battery = true;
+    st.bat.percent = 72.0;
+    st.sensors.temps = vec![Sensor { key: "Tp01".into(), group: Group::Cpu, value: 48.0 }];
+    st.bt.devices = vec![BtDevice { name: "Mouse".into(), connected: true, battery: Some(80) }];
+    st.h.net_rx = crate::history::Ring::new(120);
+    st.h.net_tx = crate::history::Ring::new(120);
+    for i in 0..10 {
+        st.h.net_rx.push(i as f32 * 1000.0);
+        st.h.net_tx.push(500.0);
+    }
+    st
+}
+
 /// The module's active widgets, in menu bar order, as one row.
 /// None when no active widget has anything to show (the item is hidden).
 pub fn build(m: Module, st: &State, p: &Prefs) -> Option<Glyph> {
@@ -721,40 +750,11 @@ mod tests {
         assert!(matches!(widget(Module::Network, Widget::State, &st, &p), Some(Glyph::Dot { online: true })));
     }
 
-    /// A State with every module's metrics present.
-    fn populated() -> State {
-        use crate::collect::{bluetooth::BtDevice, sensors::{Group, Sensor}, storage::Volume};
-        let mut st = State::default();
-        st.cpu.total = 0.3;
-        st.cpu.system = 0.1;
-        st.cpu.user = 0.2;
-        st.gpu.available = true;
-        st.gpu.util = 0.5;
-        st.mem.total = 16 << 30;
-        st.mem.used = 9 << 30;
-        st.mem.free = 7 << 30;
-        st.mem.app = 5 << 30;
-        st.mem.wired = 3 << 30;
-        st.mem.compressed = 1 << 30;
-        st.disk.volumes = vec![Volume { total: 500_000_000_000, available: 200_000_000_000, root: true, ..Default::default() }];
-        st.hw.has_battery = true;
-        st.bat.percent = 72.0;
-        st.sensors.temps = vec![Sensor { key: "Tp01".into(), group: Group::Cpu, value: 48.0 }];
-        st.bt.devices = vec![BtDevice { name: "Mouse".into(), connected: true, battery: Some(80) }];
-        st.h.net_rx = crate::history::Ring::new(120);
-        st.h.net_tx = crate::history::Ring::new(120);
-        for i in 0..10 {
-            st.h.net_rx.push(i as f32 * 1000.0);
-            st.h.net_tx.push(500.0);
-        }
-        st
-    }
-
     #[test]
     fn stack_skips_missing_ids() {
         let mut p = Prefs::in_memory();
         p.set_list("sensors.list", vec!["Tp01".into(), "GONE".into()]);
-        let Some(Glyph::Stack(v)) = widget(Module::Sensors, Widget::Sensors, &populated(), &p) else { panic!("not a stack") };
+        let Some(Glyph::Stack(v)) = widget(Module::Sensors, Widget::Sensors, &sample(), &p) else { panic!("not a stack") };
         assert_eq!(v, [("Tp01".to_string(), "48°".to_string())]);
     }
 
@@ -762,13 +762,13 @@ mod tests {
     fn stack_all_gone_is_none() {
         let mut p = Prefs::in_memory();
         p.set_list("sensors.list", vec!["GONE".into(), "ALSO_GONE".into()]);
-        assert!(widget(Module::Sensors, Widget::Sensors, &populated(), &p).is_none());
+        assert!(widget(Module::Sensors, Widget::Sensors, &sample(), &p).is_none());
     }
 
     #[test]
     fn stack_skips_device_without_battery() {
         use crate::collect::bluetooth::BtDevice;
-        let mut st = populated();
+        let mut st = sample();
         st.bt.devices.push(BtDevice { name: "Keyboard".into(), connected: true, battery: None });
         let mut p = Prefs::in_memory();
         p.set_list("bluetooth.list", vec!["Keyboard".into(), "Mouse".into()]);
@@ -778,7 +778,7 @@ mod tests {
 
     #[test]
     fn pie_and_tachometer_use_stats_segments() {
-        let (st, p) = (populated(), Prefs::in_memory());
+        let (st, p) = (sample(), Prefs::in_memory());
         let Some(Glyph::Pie(cpu)) = widget(Module::Cpu, Widget::PieChart, &st, &p) else { panic!() };
         assert_eq!(cpu, [(0.1, Seg::Red), (0.2, Seg::Blue)]);
         let Some(Glyph::Tachometer(ram)) = widget(Module::Memory, Widget::Tachometer, &st, &p) else { panic!() };
@@ -794,7 +794,7 @@ mod tests {
         let mut p = Prefs::in_memory();
         p.set_list("sensors.list", vec!["Tp01".into()]);
         p.set_list("bluetooth.list", vec!["Mouse".into()]);
-        let st = populated();
+        let st = sample();
         for m in crate::engine::MODULES {
             for &w in widgets::catalog(m) {
                 let g = widget(m, w, &st, &p).unwrap_or_else(|| panic!("{m:?} {w:?} is None"));
@@ -809,7 +809,7 @@ mod tests {
     #[test]
     fn stack_empty_is_none() {
         let p = Prefs::in_memory();
-        assert!(widget(Module::Bluetooth, Widget::Sensors, &populated(), &p).is_none());
+        assert!(widget(Module::Bluetooth, Widget::Sensors, &sample(), &p).is_none());
     }
 
     #[test]
@@ -817,7 +817,7 @@ mod tests {
         let mut p = Prefs::in_memory();
         p.set_list("sensors.list", vec!["Tp01".into()]);
         p.set_list("bluetooth.list", vec!["Mouse".into()]);
-        let st = populated();
+        let st = sample();
         for m in crate::engine::MODULES {
             for &w in widgets::catalog(m) {
                 let g = widget(m, w, &st, &p).unwrap_or_else(|| panic!("{m:?} {w:?} is None"));

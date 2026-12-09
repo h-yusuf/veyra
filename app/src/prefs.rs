@@ -122,7 +122,6 @@ impl Prefs {
     pub fn list(&self, key: &str) -> Vec<String> {
         self.lists.get(key).cloned().unwrap_or_default()
     }
-    #[allow(dead_code)]
     pub fn set_list(&mut self, key: &str, v: Vec<String>) {
         debug_assert!(LISTS.contains(&key), "unknown list pref {key}");
         self.lists.insert(key.to_string(), v);
