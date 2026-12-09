@@ -19,14 +19,16 @@ const PAD: f64 = 14.0;
 pub struct P {
     pub y: f64,
     pub draw: bool,
+    /// Panel width: WIDTH in the popover, wider in the Settings overview.
+    pub w: f64,
 }
 
 impl P {
     fn right(&self) -> f64 {
-        WIDTH - PAD
+        self.w - PAD
     }
     fn inner(&self) -> f64 {
-        WIDTH - 2.0 * PAD
+        self.w - 2.0 * PAD
     }
     fn gap(&mut self, h: f64) {
         self.y += h;
@@ -146,7 +148,7 @@ fn procs(pp: &mut P, list: &[crate::collect::process::Proc], by_mem: bool, n: us
         let v = if by_mem { format::bytes(pr.mem) } else { format!("{:.1}%", pr.cpu) };
         let mut name = pr.name.clone();
         let f = font(12.0, W::Regular);
-        while text_width(&name, &f) > WIDTH - 2.0 * PAD - 80.0 && name.chars().count() > 4 {
+        while text_width(&name, &f) > pp.w - 2.0 * PAD - 80.0 && name.chars().count() > 4 {
             let mut base = name.trim_end_matches('…').to_string();
             base.pop();
             name = format!("{}…", base.trim_end());
@@ -162,7 +164,7 @@ impl P {
         if self.draw {
             let f = font(11.0, W::Regular);
             let w = text_width(title, &f) + 16.0;
-            let mid = WIDTH / 2.0;
+            let mid = self.w / 2.0;
             let line = (self.inner() - w) / 2.0;
             fill_round(rect(PAD, self.y + 7.0, line, 0.5), 0.0, &NSColor::separatorColor());
             fill_round(rect(mid + w / 2.0, self.y + 7.0, line, 0.5), 0.0, &NSColor::separatorColor());
@@ -175,8 +177,12 @@ impl P {
 impl P {
     /// Centred popup title, as in Stats.
     fn title(&mut self, t: &str) {
+        // The Settings overview has its own header.
+        if self.w > WIDTH {
+            return;
+        }
         if self.draw {
-            draw::text_center(t, WIDTH / 2.0, self.y, &font(13.0, W::Semibold), &draw::label());
+            draw::text_center(t, self.w / 2.0, self.y, &font(13.0, W::Semibold), &draw::label());
         }
         self.gap(34.0);
     }
@@ -342,10 +348,7 @@ fn mirrored(pp: &mut P, up: &[f32], down: &[f32], slots: usize, bits: bool) {
 fn network(pp: &mut P, st: &State, p: &Prefs, bits: bool) {
     let n = &st.net;
     let c = &st.conn;
-    if pp.draw {
-        draw::text_center("Network", WIDTH / 2.0, pp.y, &font(13.0, W::Semibold), &draw::label());
-    }
-    pp.gap(34.0);
+    pp.title("Network");
 
     // Speeds (left) and internet status (right).
     if pp.draw {
@@ -781,11 +784,16 @@ fn footer(pp: &mut P, st: &State, p: &Prefs) {
     pp.note(&s);
 }
 
-/// Lay out (and optionally draw) a panel; returns its height.
+/// Lay out (and optionally draw) a popover panel; returns its height.
 pub fn paint(m: Module, draw: bool) -> f64 {
+    paint_w(m, draw, WIDTH)
+}
+
+/// Same as `paint` at any width (the Settings overview uses the pane width).
+pub fn paint_w(m: Module, draw: bool, w: f64) -> f64 {
     let p = prefs::lock();
     let st = engine::state();
-    let mut pp = P { y: 14.0, draw };
+    let mut pp = P { y: 14.0, draw, w };
     content(&mut pp, m, &st, &p);
     footer(&mut pp, &st, &p);
     pp.y + 8.0
@@ -793,6 +801,7 @@ pub fn paint(m: Module, draw: bool) -> f64 {
 
 pub struct PanelIvars {
     kind: Cell<usize>,
+    width: Cell<f64>,
 }
 
 define_class!(
@@ -810,14 +819,14 @@ define_class!(
 
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _r: NSRect) {
-            paint(self.kind(), true);
+            paint_w(self.kind(), true, self.ivars().width.get());
         }
     }
 );
 
 impl PanelView {
     pub fn new(mtm: MainThreadMarker, target: &AnyObject, buttons: bool) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(PanelIvars { kind: Cell::new(0) });
+        let this = Self::alloc(mtm).set_ivars(PanelIvars { kind: Cell::new(0), width: Cell::new(WIDTH) });
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: rect(0.0, 0.0, WIDTH, 300.0)] };
         if buttons {
             let add = |symbol: &str, tip: &str, action: Sel, x: f64| {
@@ -839,5 +848,11 @@ impl PanelView {
     }
     pub fn set_kind(&self, m: Module) {
         self.ivars().kind.set(m.index());
+    }
+    /// Draw at `w` points wide and resize to the content height.
+    pub fn fit_width(&self, w: f64) {
+        self.ivars().width.set(w);
+        self.setFrameSize(objc2_foundation::NSSize::new(w, paint_w(self.kind(), false, w)));
+        self.setNeedsDisplay(true);
     }
 }

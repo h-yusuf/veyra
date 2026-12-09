@@ -235,6 +235,8 @@ pub struct Control {
     pub show: [bool; 8],
     pub intervals_ms: [u32; 8],
     pub popover: Option<Module>,
+    /// Module whose live overview the Settings window shows.
+    pub viewing: Option<Module>,
     pub settings_open: bool,
     pub top_n: usize,
     pub net_top: usize,
@@ -270,8 +272,12 @@ pub fn update(f: impl FnOnce(&mut Control)) {
 }
 
 impl Control {
+    /// Module shown live: the open popover, else the Settings overview.
+    fn pop(&self) -> Option<Module> {
+        self.popover.or(self.viewing)
+    }
     fn shown(&self, m: Module) -> bool {
-        self.show[m.index()] || self.popover == Some(m)
+        self.show[m.index()] || self.pop() == Some(m)
     }
     fn needs(&self, c: Coll, hw: &Hardware) -> bool {
         use Module as M;
@@ -284,11 +290,11 @@ impl Control {
             Coll::Sensors => {
                 self.shown(M::Sensors)
                     || self.settings_open
-                    || matches!(self.popover, Some(M::Cpu | M::Gpu | M::Storage | M::Battery))
+                    || matches!(self.pop(), Some(M::Cpu | M::Gpu | M::Storage | M::Battery))
             }
             Coll::Battery => hw.has_battery && self.shown(M::Battery),
             Coll::Bluetooth => self.shown(M::Bluetooth),
-            Coll::Processes => self.top_n > 0 && matches!(self.popover, Some(M::Cpu | M::Memory | M::Storage)),
+            Coll::Processes => self.top_n > 0 && matches!(self.pop(), Some(M::Cpu | M::Memory | M::Storage)),
             Coll::Connectivity => self.net_check && self.shown(M::Network),
             Coll::Diagnostics => true,
         }
@@ -308,7 +314,7 @@ impl Control {
             Coll::Processes => iv(Module::Cpu).max(2000),
             // Internet probe, one grid cell per probe: every network interval
             // (1 s default) while the Network popover is open, else every 5 s.
-            Coll::Connectivity => if self.popover == Some(Module::Network) { iv(Module::Network).max(1000) } else { 5000 },
+            Coll::Connectivity => if self.pop() == Some(Module::Network) { iv(Module::Network).max(1000) } else { 5000 },
             Coll::Diagnostics => 2000,
         };
         let ms = if self.fast && c != Coll::Bluetooth { 250 } else { ms.max(250) };
@@ -365,7 +371,7 @@ impl Collectors {
             Coll::Network => {
                 let s = self.net.sample();
                 // Per-process traffic only while the Network popover is open (and in checks).
-                let want = (ctl.popover == Some(Module::Network) || ctl.fast) && ctl.net_top > 0;
+                let want = (ctl.pop() == Some(Module::Network) || ctl.fast) && ctl.net_top > 0;
                 self.nettop.poll(want);
                 let top = if want { self.nettop.top(ctl.net_top) } else { Vec::new() };
                 let mut st = state();
@@ -397,7 +403,7 @@ impl Collectors {
             }
             Coll::Sensors => {
                 // Unclassified sensors are only read while the Sensors panel is open.
-                let s = self.sensors.sample(ctl.popover == Some(Module::Sensors));
+                let s = self.sensors.sample(ctl.pop() == Some(Module::Sensors));
                 let mut st = state();
                 if let Some(t) = s.avg(Group::Cpu) {
                     st.h.temp.push(t as f32);

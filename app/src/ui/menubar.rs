@@ -152,6 +152,7 @@ pub fn control_from(p: &Prefs, fast: bool) -> Control {
         show,
         intervals_ms,
         popover: None,
+        viewing: None,
         settings_open: false,
         top_n: p.get("cpu.top").max(p.get("memory.top")).max(p.get("storage.top")).max(0) as usize,
         net_top: p.get("network.top").max(0) as usize,
@@ -238,8 +239,8 @@ pub fn apply_prefs(mtm: MainThreadMarker) {
     };
     let has_battery = engine::state().hw.has_battery;
     engine::update(|c| {
-        let keep = (c.popover, c.settings_open, c.paused);
-        *c = Control { popover: keep.0, settings_open: keep.1, paused: keep.2, gen: c.gen, ..ctl.clone() };
+        let keep = (c.popover, c.settings_open, c.paused, c.viewing);
+        *c = Control { popover: keep.0, settings_open: keep.1, paused: keep.2, viewing: keep.3, gen: c.gen, ..ctl.clone() };
     });
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(if dock { NSApplicationActivationPolicy::Regular } else { NSApplicationActivationPolicy::Accessory });
@@ -319,7 +320,8 @@ pub fn refresh(force: bool) {
                 b.setImage(Some(&img));
                 // Width changes relayout the whole menu bar: grow at once,
                 // shrink only when noticeably narrower.
-                let w = img.size().width + 6.0;
+                // Stats: widgets + 2 pt spacing on each side.
+                let w = img.size().width + 4.0;
                 let cur = u.items[i].length();
                 if w > cur || w < cur - 6.0 {
                     u.items[i].setLength(w);

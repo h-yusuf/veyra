@@ -75,6 +75,16 @@ fn volume_meta() -> Vec<(String, Volume)> {
     out
 }
 
+/// (name, total bytes) of the volume mounted at `/`.
+pub fn root_volume() -> Option<(String, u64)> {
+    let (total, _) = capacity("/")?;
+    let url = NSURL::fileURLWithPath(&NSString::from_str("/"));
+    let key = NSString::from_str("NSURLVolumeNameKey");
+    let vals = url.resourceValuesForKeys_error(&NSArray::from_slice(&[&*key])).ok()?;
+    let name = vals.objectForKey(&key).and_then(|o| ffi::cast::<NSString>(&o).map(|s| s.to_string())).unwrap_or_else(|| "/".into());
+    Some((name, total))
+}
+
 fn mount_paths() -> Vec<String> {
     let mut p: *mut libc::statfs = std::ptr::null_mut();
     let n = unsafe { libc::getmntinfo(&mut p, libc::MNT_NOWAIT) };

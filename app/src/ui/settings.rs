@@ -2,6 +2,7 @@
 //! and one pane per section built from a declarative row table.
 
 use super::menubar;
+use super::panel::PanelView;
 use crate::engine::{self, Module, COLLS};
 use crate::format;
 use crate::prefs;
@@ -9,7 +10,7 @@ use objc2::rc::Retained;
 use objc2::runtime::{AnyClass, AnyObject, ProtocolObject};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSApplication, NSBackingStoreType, NSButton, NSColor, NSControlTextEditingDelegate, NSFont, NSImage, NSImageView,
+    NSApplication, NSBackingStoreType, NSButton, NSColor, NSControlSize, NSControlTextEditingDelegate, NSFont, NSImage, NSImageView,
     NSLayoutAttribute, NSPopUpButton, NSScrollView, NSSplitViewController, NSSplitViewItem, NSStackView, NSSwitch,
     NSTableCellView, NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle,
     NSTextField, NSUserInterfaceItemIdentification, NSUserInterfaceLayoutOrientation, NSView, NSViewController, NSWindow, NSWindowDelegate,
@@ -21,24 +22,50 @@ use std::cell::{Cell, RefCell};
 #[link(name = "ServiceManagement", kind = "framework")]
 extern "C" {}
 
+/// Sidebar, in Stats' order: Dashboard, the modules, then app settings.
 pub const PANES: [(&str, &str); 13] = [
-    ("General", "gearshape"),
-    ("Menu Bar", "menubar.rectangle"),
+    ("Dashboard", "square.grid.3x3.fill"),
     ("CPU", "cpu"),
     ("GPU", "square.stack.3d.up"),
-    ("Memory", "memorychip"),
-    ("Network", "network"),
-    ("Storage", "internaldrive"),
-    ("Battery", "battery.75percent"),
+    ("RAM", "memorychip"),
+    ("Disk", "internaldrive"),
     ("Sensors", "thermometer.medium"),
+    ("Network", "network"),
+    ("Battery", "battery.75percent"),
     ("Bluetooth", "antenna.radiowaves.left.and.right"),
+    ("General", "gearshape"),
     ("Appearance", "paintbrush"),
     ("Performance", "gauge.with.dots.needle.33percent"),
     ("About", "info.circle"),
 ];
+const DASHBOARD: usize = 0;
+const CPU: usize = 1;
+const GPU: usize = 2;
+const RAM: usize = 3;
+const DISK: usize = 4;
+const SENSORS: usize = 5;
+const NETWORK: usize = 6;
+const BATTERY: usize = 7;
+const BLUETOOTH: usize = 8;
+const GENERAL: usize = 9;
+const APPEARANCE: usize = 10;
 const PERFORMANCE: usize = 11;
-const SENSORS: usize = 8;
-const BLUETOOTH: usize = 9;
+const ABOUT: usize = 12;
+
+/// The module a sidebar pane belongs to.
+fn pane_module(idx: usize) -> Option<Module> {
+    Some(match idx {
+        CPU => Module::Cpu,
+        GPU => Module::Gpu,
+        RAM => Module::Memory,
+        DISK => Module::Storage,
+        SENSORS => Module::Sensors,
+        NETWORK => Module::Network,
+        BATTERY => Module::Battery,
+        BLUETOOTH => Module::Bluetooth,
+        _ => return None,
+    })
+}
 
 pub enum Ctl {
     /// Stats-style widget strip (picker.rs).
@@ -49,6 +76,8 @@ pub enum Ctl {
     Reset,
     Quit,
     Note(&'static str),
+    /// Group title; following labelled rows go in a new card.
+    Section(&'static str),
     /// One checkbox per sensor / device for a string-list pref.
     Pick(&'static str),
     FanNote,
@@ -68,64 +97,68 @@ const IV_VSLOW: &[(&str, i32)] = &[("10 s", 10000), ("30 s", 30000), ("1 min", 6
 const TOP: &[(&str, i32)] = &[("Off", 0), ("3", 3), ("5", 5), ("8", 8)];
 
 pub const ROWS: &[Row] = &[
-    Row { pane: 0, label: "Launch at login", ctl: Ctl::LaunchAtLogin },
-    Row { pane: 0, label: "Show icon in Dock", ctl: Ctl::Toggle("general.dock") },
-    Row { pane: 0, label: "Slow down in Low Power Mode", ctl: Ctl::Toggle("general.lowpower") },
-    Row { pane: 0, label: "Settings", ctl: Ctl::Reset },
-    Row { pane: 0, label: "Veyra", ctl: Ctl::Quit },
-    Row { pane: 1, label: "CPU", ctl: Ctl::Toggle("cpu.show") },
-    Row { pane: 1, label: "GPU", ctl: Ctl::Toggle("gpu.show") },
-    Row { pane: 1, label: "Memory", ctl: Ctl::Toggle("memory.show") },
-    Row { pane: 1, label: "Network", ctl: Ctl::Toggle("network.show") },
-    Row { pane: 1, label: "Storage", ctl: Ctl::Toggle("storage.show") },
-    Row { pane: 1, label: "Temperature", ctl: Ctl::Toggle("sensors.show") },
-    Row { pane: 1, label: "Battery", ctl: Ctl::Toggle("battery.show") },
-    Row { pane: 1, label: "Bluetooth", ctl: Ctl::Toggle("bluetooth.show") },
-    Row { pane: 1, label: "", ctl: Ctl::Note("Hidden modules stop sampling. Hold ⌘ and drag items in the menu bar to reorder them.") },
-    Row { pane: 2, label: "", ctl: Ctl::Widgets(Module::Cpu) },
-    Row { pane: 2, label: "Per-core bars", ctl: Ctl::Toggle("cpu.percore") },
-    Row { pane: 2, label: "Update interval", ctl: Ctl::Choice("cpu.interval", IV_FAST) },
-    Row { pane: 2, label: "Top processes", ctl: Ctl::Choice("cpu.top", TOP) },
-    Row { pane: 2, label: "", ctl: Ctl::Note("Frequency is not exposed by public macOS interfaces on Apple Silicon and is shown as not available.") },
-    Row { pane: 3, label: "", ctl: Ctl::Widgets(Module::Gpu) },
-    Row { pane: 3, label: "Update interval", ctl: Ctl::Choice("gpu.interval", IV_FAST) },
-    Row { pane: 4, label: "", ctl: Ctl::Widgets(Module::Memory) },
-    Row { pane: 4, label: "Value", ctl: Ctl::Choice("memory.value", &[("Used %", 0), ("Used GB", 1), ("Pressure %", 2)]) },
-    Row { pane: 4, label: "Update interval", ctl: Ctl::Choice("memory.interval", IV_FAST) },
-    Row { pane: 4, label: "Top processes", ctl: Ctl::Choice("memory.top", TOP) },
-    Row { pane: 5, label: "", ctl: Ctl::Widgets(Module::Network) },
-    Row { pane: 5, label: "Units", ctl: Ctl::Choice("network.units", &[("Bytes (MB/s)", 0), ("Bits (Mb/s)", 1)]) },
-    Row { pane: 5, label: "Update interval", ctl: Ctl::Choice("network.interval", IV_FAST) },
-    Row { pane: 5, label: "Top processes", ctl: Ctl::Choice("network.top", TOP) },
-    Row { pane: 5, label: "Internet check", ctl: Ctl::Toggle("network.check") },
-    Row { pane: 5, label: "Show public IP", ctl: Ctl::Toggle("network.publicip") },
-    Row { pane: 5, label: "", ctl: Ctl::Note("The active interface is detected automatically. macOS hides the Wi-Fi name unless Location access is granted. Internet check opens one TCP connection to 1.1.1.1 (no data sent) every 5 s, every second while the popover is open. Public IP asks ipinfo.io every 10 minutes. Per-app traffic uses macOS nettop only while the Network popover is open.") },
-    Row { pane: 6, label: "", ctl: Ctl::Widgets(Module::Storage) },
-    Row { pane: 6, label: "Update interval", ctl: Ctl::Choice("storage.interval", IV_SLOW) },
-    Row { pane: 6, label: "Top processes", ctl: Ctl::Choice("storage.top", TOP) },
-    Row { pane: 7, label: "", ctl: Ctl::Widgets(Module::Battery) },
-    Row { pane: 7, label: "Update interval", ctl: Ctl::Choice("battery.interval", IV_SLOW) },
-    Row { pane: 8, label: "", ctl: Ctl::Widgets(Module::Sensors) },
-    Row { pane: 8, label: "Menu bar shows", ctl: Ctl::Choice("sensors.source", &[("CPU average", 0), ("CPU hottest", 1), ("GPU", 2), ("Battery", 3), ("SSD", 4)]) },
-    Row { pane: 8, label: "Temperature unit", ctl: Ctl::Choice("sensors.unit", &[("Celsius", 0), ("Fahrenheit", 1)]) },
-    Row { pane: 8, label: "Update interval", ctl: Ctl::Choice("sensors.interval", IV_SLOW) },
-    Row { pane: 8, label: "Show fans", ctl: Ctl::FanNote },
-    Row { pane: 8, label: "Stack widget", ctl: Ctl::Pick("sensors.list") },
-    Row { pane: 8, label: "", ctl: Ctl::Note("Only sensors this Mac actually reports are listed. Nothing is estimated.") },
-    Row { pane: 9, label: "", ctl: Ctl::Widgets(Module::Bluetooth) },
-    Row { pane: 9, label: "Enable Bluetooth module", ctl: Ctl::Toggle("bluetooth.show") },
-    Row { pane: 9, label: "Update interval", ctl: Ctl::Choice("bluetooth.interval", IV_VSLOW) },
-    Row { pane: 9, label: "Stack widget", ctl: Ctl::Pick("bluetooth.list") },
-    Row { pane: 9, label: "", ctl: Ctl::Note("Off by default to save energy. macOS asks for Bluetooth permission the first time.") },
-    Row { pane: 10, label: "Colored usage levels", ctl: Ctl::Toggle("appearance.color") },
-    Row { pane: 10, label: "Show labels", ctl: Ctl::Toggle("appearance.labels") },
-    Row { pane: 10, label: "", ctl: Ctl::Note("Monochrome icons adapt to light and dark menu bars automatically. Colour mode tints elevated and critical levels, and the Pie, Tachometer and Network chart segments.") },
-    Row { pane: 11, label: "History length", ctl: Ctl::Choice("perf.history", &[("60 samples", 60), ("120 samples", 120), ("300 samples", 300), ("600 samples", 600)]) },
-    Row { pane: 11, label: "Menu bar refresh", ctl: Ctl::Choice("perf.adaptive", &[("Eco (lowest energy)", 2), ("Balanced", 1), ("Live (every sample)", 0)]) },
-    Row { pane: 11, label: "", ctl: Ctl::Note("Sampling always runs at the chosen intervals and popovers always update live. Each menu bar repaint costs macOS about 17 ms of CPU, so Eco repaints only on large changes (at least every 15 s), Balanced on visible changes (at least every 5 s), Live on every change.") },
-    Row { pane: 11, label: "Usage footer in popovers", ctl: Ctl::Toggle("perf.diag") },
-    Row { pane: 11, label: "", ctl: Ctl::Diag },
-    Row { pane: 12, label: "", ctl: Ctl::About },
+    Row { pane: GENERAL, label: "Launch at login", ctl: Ctl::LaunchAtLogin },
+    Row { pane: GENERAL, label: "Show icon in Dock", ctl: Ctl::Toggle("general.dock") },
+    Row { pane: GENERAL, label: "Slow down in Low Power Mode", ctl: Ctl::Toggle("general.lowpower") },
+    Row { pane: GENERAL, label: "", ctl: Ctl::Section("Menu bar") },
+    Row { pane: GENERAL, label: "CPU", ctl: Ctl::Toggle("cpu.show") },
+    Row { pane: GENERAL, label: "GPU", ctl: Ctl::Toggle("gpu.show") },
+    Row { pane: GENERAL, label: "RAM", ctl: Ctl::Toggle("memory.show") },
+    Row { pane: GENERAL, label: "Disk", ctl: Ctl::Toggle("storage.show") },
+    Row { pane: GENERAL, label: "Sensors", ctl: Ctl::Toggle("sensors.show") },
+    Row { pane: GENERAL, label: "Network", ctl: Ctl::Toggle("network.show") },
+    Row { pane: GENERAL, label: "Battery", ctl: Ctl::Toggle("battery.show") },
+    Row { pane: GENERAL, label: "Bluetooth", ctl: Ctl::Toggle("bluetooth.show") },
+    Row { pane: GENERAL, label: "", ctl: Ctl::Note("Hidden modules stop sampling. Hold ⌘ and drag items in the menu bar to reorder them.") },
+    Row { pane: GENERAL, label: "", ctl: Ctl::Section("") },
+    Row { pane: GENERAL, label: "Settings", ctl: Ctl::Reset },
+    Row { pane: GENERAL, label: "Veyra", ctl: Ctl::Quit },
+    Row { pane: CPU, label: "", ctl: Ctl::Widgets(Module::Cpu) },
+    Row { pane: CPU, label: "Per-core bars", ctl: Ctl::Toggle("cpu.percore") },
+    Row { pane: CPU, label: "Update interval", ctl: Ctl::Choice("cpu.interval", IV_FAST) },
+    Row { pane: CPU, label: "Number of top processes", ctl: Ctl::Choice("cpu.top", TOP) },
+    Row { pane: CPU, label: "", ctl: Ctl::Note("Frequency is not exposed by public macOS interfaces on Apple Silicon and is shown as not available.") },
+    Row { pane: GPU, label: "", ctl: Ctl::Widgets(Module::Gpu) },
+    Row { pane: GPU, label: "Update interval", ctl: Ctl::Choice("gpu.interval", IV_FAST) },
+    Row { pane: RAM, label: "", ctl: Ctl::Widgets(Module::Memory) },
+    Row { pane: RAM, label: "Value", ctl: Ctl::Choice("memory.value", &[("Used %", 0), ("Used GB", 1), ("Pressure %", 2)]) },
+    Row { pane: RAM, label: "Update interval", ctl: Ctl::Choice("memory.interval", IV_FAST) },
+    Row { pane: RAM, label: "Number of top processes", ctl: Ctl::Choice("memory.top", TOP) },
+    Row { pane: NETWORK, label: "", ctl: Ctl::Widgets(Module::Network) },
+    Row { pane: NETWORK, label: "Number of top processes", ctl: Ctl::Choice("network.top", TOP) },
+    Row { pane: NETWORK, label: "", ctl: Ctl::Section("") },
+    Row { pane: NETWORK, label: "Units", ctl: Ctl::Choice("network.units", &[("Bytes (MB/s)", 0), ("Bits (Mb/s)", 1)]) },
+    Row { pane: NETWORK, label: "Public IP", ctl: Ctl::Toggle("network.publicip") },
+    Row { pane: NETWORK, label: "", ctl: Ctl::Section("") },
+    Row { pane: NETWORK, label: "Internet check", ctl: Ctl::Toggle("network.check") },
+    Row { pane: NETWORK, label: "Update interval", ctl: Ctl::Choice("network.interval", IV_FAST) },
+    Row { pane: NETWORK, label: "", ctl: Ctl::Note("The active interface is detected automatically. macOS hides the Wi-Fi name unless Location access is granted. Internet check opens one TCP connection to 1.1.1.1 (no data sent) every 5 s, every second while the popover is open. Public IP asks ipinfo.io every 10 minutes. Per-app traffic uses macOS nettop only while the Network popover is open.") },
+    Row { pane: DISK, label: "", ctl: Ctl::Widgets(Module::Storage) },
+    Row { pane: DISK, label: "Update interval", ctl: Ctl::Choice("storage.interval", IV_SLOW) },
+    Row { pane: DISK, label: "Number of top processes", ctl: Ctl::Choice("storage.top", TOP) },
+    Row { pane: BATTERY, label: "", ctl: Ctl::Widgets(Module::Battery) },
+    Row { pane: BATTERY, label: "Update interval", ctl: Ctl::Choice("battery.interval", IV_SLOW) },
+    Row { pane: SENSORS, label: "", ctl: Ctl::Widgets(Module::Sensors) },
+    Row { pane: SENSORS, label: "Menu bar shows", ctl: Ctl::Choice("sensors.source", &[("CPU average", 0), ("CPU hottest", 1), ("GPU", 2), ("Battery", 3), ("SSD", 4)]) },
+    Row { pane: SENSORS, label: "Temperature unit", ctl: Ctl::Choice("sensors.unit", &[("Celsius", 0), ("Fahrenheit", 1)]) },
+    Row { pane: SENSORS, label: "Update interval", ctl: Ctl::Choice("sensors.interval", IV_SLOW) },
+    Row { pane: SENSORS, label: "Show fans", ctl: Ctl::FanNote },
+    Row { pane: SENSORS, label: "", ctl: Ctl::Section("") },
+    Row { pane: SENSORS, label: "Stack widget", ctl: Ctl::Pick("sensors.list") },
+    Row { pane: SENSORS, label: "", ctl: Ctl::Note("Only sensors this Mac actually reports are listed. Nothing is estimated.") },
+    Row { pane: BLUETOOTH, label: "", ctl: Ctl::Widgets(Module::Bluetooth) },
+    Row { pane: BLUETOOTH, label: "Update interval", ctl: Ctl::Choice("bluetooth.interval", IV_VSLOW) },
+    Row { pane: BLUETOOTH, label: "Stack widget", ctl: Ctl::Pick("bluetooth.list") },
+    Row { pane: BLUETOOTH, label: "", ctl: Ctl::Note("Off by default to save energy. macOS asks for Bluetooth permission the first time.") },
+    Row { pane: APPEARANCE, label: "Colored usage levels", ctl: Ctl::Toggle("appearance.color") },
+    Row { pane: APPEARANCE, label: "Show labels", ctl: Ctl::Toggle("appearance.labels") },
+    Row { pane: APPEARANCE, label: "", ctl: Ctl::Note("Monochrome icons adapt to light and dark menu bars automatically. Colour mode tints elevated and critical levels, and the Pie, Tachometer and Network chart segments.") },
+    Row { pane: PERFORMANCE, label: "History length", ctl: Ctl::Choice("perf.history", &[("60 samples", 60), ("120 samples", 120), ("300 samples", 300), ("600 samples", 600)]) },
+    Row { pane: PERFORMANCE, label: "Menu bar refresh", ctl: Ctl::Choice("perf.adaptive", &[("Eco (lowest energy)", 2), ("Balanced", 1), ("Live (every sample)", 0)]) },
+    Row { pane: PERFORMANCE, label: "Usage footer in popovers", ctl: Ctl::Toggle("perf.diag") },
+    Row { pane: PERFORMANCE, label: "", ctl: Ctl::Note("Sampling always runs at the chosen intervals and popovers always update live. Each menu bar repaint costs macOS about 17 ms of CPU, so Eco repaints only on large changes (at least every 15 s), Balanced on visible changes (at least every 5 s), Live on every change.") },
+    Row { pane: PERFORMANCE, label: "", ctl: Ctl::Diag },
+    Row { pane: ABOUT, label: "", ctl: Ctl::About },
 ];
 
 fn ns(s: &str) -> Retained<NSString> {
@@ -205,6 +238,97 @@ pub struct SetIvars {
     pick_sig: Cell<(usize, bool)>,
     live: RefCell<Option<Retained<NSTextField>>>,
     table: RefCell<Option<Retained<NSTableView>>>,
+    /// Module panes open on the live overview (Stats); false = settings.
+    overview: Cell<bool>,
+    /// Live module overview (the popover panel at pane width).
+    panel: RefCell<Option<Retained<PanelView>>>,
+}
+
+define_class!(
+    /// Rounded group background (Stats settings cards).
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "PBCard"]
+    struct Card;
+
+    impl Card {
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, _r: objc2_foundation::NSRect) {
+            super::draw::fill_round(self.bounds(), 10.0, &NSColor::labelColor().colorWithAlphaComponent(0.05));
+        }
+    }
+);
+
+define_class!(
+    /// Flipped scroll document so panes start at the top.
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "PBFlip"]
+    struct Flip;
+
+    impl Flip {
+        #[unsafe(method(isFlipped))]
+        fn is_flipped(&self) -> bool {
+            true
+        }
+    }
+);
+
+/// Small NSSwitch, as in Stats. macOS 26+ ignores controlSize on NSSwitch
+/// (always 54x24), so the switch is drawn scaled down via its bounds.
+fn small_switch(mtm: MainThreadMarker, on: bool) -> Retained<NSSwitch> {
+    const K: f64 = 0.72;
+    let s = NSSwitch::new(mtm);
+    s.setControlSize(NSControlSize::Small);
+    s.setState(on as isize);
+    let full = s.intrinsicContentSize();
+    let (w, h) = ((full.width * K).round(), (full.height * K).round());
+    s.setFrameSize(NSSize::new(w, h));
+    s.setBoundsSize(full);
+    s.widthAnchor().constraintEqualToConstant(w).setActive(true);
+    s.heightAnchor().constraintEqualToConstant(h).setActive(true);
+    s
+}
+
+fn view<T: objc2::Message + AsRef<NSView>>(v: &T) -> &NSView {
+    v.as_ref()
+}
+
+/// Card holding `rows` (label left, control right), separated by hairlines.
+fn card(rows: &[Retained<NSView>], mtm: MainThreadMarker) -> Retained<NSView> {
+    let c: Retained<Card> = unsafe { msg_send![Card::alloc(mtm), initWithFrame: super::draw::rect(0.0, 0.0, 100.0, 40.0)] };
+    let stack = NSStackView::new(mtm);
+    stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+    stack.setAlignment(NSLayoutAttribute::Leading);
+    stack.setSpacing(0.0);
+    stack.setTranslatesAutoresizingMaskIntoConstraints(false);
+    for (i, r) in rows.iter().enumerate() {
+        if i > 0 {
+            let sep = objc2_app_kit::NSBox::new(mtm);
+            sep.setBoxType(objc2_app_kit::NSBoxType::Separator);
+            stack.addArrangedSubview(&sep);
+            sep.widthAnchor().constraintEqualToAnchor(&stack.widthAnchor()).setActive(true);
+        }
+        stack.addArrangedSubview(r);
+        r.widthAnchor().constraintEqualToAnchor(&stack.widthAnchor()).setActive(true);
+    }
+    c.addSubview(&stack);
+    stack.topAnchor().constraintEqualToAnchor_constant(&c.topAnchor(), 4.0).setActive(true);
+    stack.bottomAnchor().constraintEqualToAnchor_constant(&c.bottomAnchor(), -4.0).setActive(true);
+    stack.leadingAnchor().constraintEqualToAnchor_constant(&c.leadingAnchor(), 14.0).setActive(true);
+    stack.trailingAnchor().constraintEqualToAnchor_constant(&c.trailingAnchor(), -14.0).setActive(true);
+    Retained::into_super(c)
+}
+
+/// One card row: label on the left, control flush right.
+fn line(label: &str, ctl: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
+    let l = NSTextField::labelWithString(&ns(label), mtm);
+    l.setContentHuggingPriority_forOrientation(1.0, objc2_app_kit::NSLayoutConstraintOrientation::Horizontal);
+    let row = NSStackView::stackViewWithViews(&objc2_foundation::NSArray::from_slice(&[view(&*l), ctl]), mtm);
+    row.setSpacing(12.0);
+    row.setEdgeInsets(objc2_foundation::NSEdgeInsets { top: 8.0, left: 0.0, bottom: 8.0, right: 0.0 });
+    row.heightAnchor().constraintGreaterThanOrEqualToConstant(38.0).setActive(true);
+    Retained::into_super(row)
 }
 
 define_class!(
@@ -244,7 +368,10 @@ define_class!(
     unsafe impl NSWindowDelegate for Settings {
         #[unsafe(method(windowWillClose:))]
         fn will_close(&self, _n: &NSNotification) {
-            engine::update(|c| c.settings_open = false);
+            engine::update(|c| {
+                c.settings_open = false;
+                c.viewing = None;
+            });
         }
     }
 
@@ -309,6 +436,19 @@ define_class!(
             NSApplication::sharedApplication(self.mtm()).terminate(None);
         }
 
+        #[unsafe(method(toggleMode:))]
+        fn toggle_mode(&self, _s: Option<&AnyObject>) {
+            self.ivars().overview.set(!self.ivars().overview.get());
+            self.show_pane(self.ivars().pane.get());
+        }
+
+        #[unsafe(method(moduleSwitch:))]
+        fn module_switch(&self, s: &NSSwitch) {
+            if let Some(m) = pane_module(self.ivars().pane.get()) {
+                set_pref(&format!("{}.show", m.key()), (s.state() == 1) as i32, self.mtm());
+            }
+        }
+
         #[unsafe(method(reloadPane:))]
         fn reload_pane(&self, _s: Option<&AnyObject>) {
             self.show_pane(self.ivars().pane.get());
@@ -338,6 +478,8 @@ impl Settings {
             pick_sig: Cell::new((0, true)),
             live: RefCell::new(None),
             table: RefCell::new(None),
+            overview: Cell::new(true),
+            panel: RefCell::new(None),
         });
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
         this.build();
@@ -353,7 +495,7 @@ impl Settings {
         let win = unsafe {
             NSWindow::initWithContentRect_styleMask_backing_defer(
                 NSWindow::alloc(mtm),
-                super::draw::rect(0.0, 0.0, 720.0, 540.0),
+                super::draw::rect(0.0, 0.0, 780.0, 600.0),
                 style,
                 NSBackingStoreType::Buffered,
                 false,
@@ -394,8 +536,7 @@ impl Settings {
         split.addSplitViewItem(&side);
         split.addSplitViewItem(&main);
         win.setContentViewController(Some(&split));
-        win.setContentSize(NSSize::new(720.0, 540.0));
-        win.setContentMinSize(NSSize::new(640.0, 480.0));
+        win.setContentSize(NSSize::new(780.0, 600.0));
         win.center();
         *self.ivars().window.borrow_mut() = Some(win);
         *self.ivars().detail.borrow_mut() = Some(detail);
@@ -443,8 +584,7 @@ impl Settings {
                 return Some(self.pick_list(i, k));
             }
             Ctl::Toggle(k) => {
-                let s = NSSwitch::new(mtm);
-                s.setState(p.on(k) as isize);
+                let s = small_switch(mtm, p.on(k));
                 s.setTag(i as isize);
                 unsafe {
                     s.setTarget(Some(self));
@@ -468,8 +608,7 @@ impl Settings {
                 Retained::into_super(Retained::into_super(Retained::into_super(b)))
             }
             Ctl::LaunchAtLogin => {
-                let s = NSSwitch::new(mtm);
-                s.setState(login_enabled() as isize);
+                let s = small_switch(mtm, login_enabled());
                 s.setEnabled(in_bundle());
                 unsafe {
                     s.setTarget(Some(self));
@@ -494,8 +633,7 @@ impl Settings {
                 if fans == 0 {
                     return None; // fanless Macs (e.g. MacBook Air) get no fan option at all
                 }
-                let s = NSSwitch::new(mtm);
-                s.setState(prefs::lock().on("sensors.fans") as isize);
+                let s = small_switch(mtm, prefs::lock().on("sensors.fans"));
                 s.setTag(i as isize);
                 unsafe {
                     s.setTarget(Some(self));
@@ -507,7 +645,12 @@ impl Settings {
                 let l = NSTextField::wrappingLabelWithString(&ns(t), mtm);
                 l.setTextColor(Some(&NSColor::secondaryLabelColor()));
                 l.setFont(Some(&NSFont::systemFontOfSize(11.0)));
-                l.widthAnchor().constraintEqualToConstant(440.0).setActive(true);
+                l.setPreferredMaxLayoutWidth(500.0);
+                Retained::into_super(Retained::into_super(l))
+            }
+            Ctl::Section(t) => {
+                let l = NSTextField::labelWithString(&ns(t), mtm);
+                l.setFont(Some(&NSFont::boldSystemFontOfSize(13.0)));
                 Retained::into_super(Retained::into_super(l))
             }
             Ctl::Diag | Ctl::About => {
@@ -516,7 +659,7 @@ impl Settings {
                 let l = NSTextField::wrappingLabelWithString(&ns(&text), mtm);
                 l.setFont(Some(&NSFont::monospacedSystemFontOfSize_weight(11.0, 0.0)));
                 l.setSelectable(true);
-                l.widthAnchor().constraintEqualToConstant(460.0).setActive(true);
+                l.setPreferredMaxLayoutWidth(500.0);
                 if matches!(row.ctl, Ctl::Diag) {
                     *self.ivars().live.borrow_mut() = Some(l.clone());
                 }
@@ -569,43 +712,232 @@ impl Settings {
         let mtm = self.mtm();
         self.ivars().pane.set(idx);
         *self.ivars().live.borrow_mut() = None;
+        *self.ivars().panel.borrow_mut() = None;
         let Some(detail) = self.ivars().detail.borrow().clone() else { return };
         for v in detail.subviews().iter() {
             v.removeFromSuperview();
         }
+        let module = pane_module(idx);
+        let overview = module.is_some() && self.ivars().overview.get();
+        engine::update(|c| c.viewing = if overview { module } else { None });
+
+        // Header: title, mode button and enable switch (Stats module header).
+        let title = NSTextField::labelWithString(&ns(PANES[idx].0), mtm);
+        title.setFont(Some(&NSFont::boldSystemFontOfSize(17.0)));
+        title.setContentHuggingPriority_forOrientation(1.0, objc2_app_kit::NSLayoutConstraintOrientation::Horizontal);
+        let mut head: Vec<Retained<NSView>> = vec![Retained::into_super(Retained::into_super(title))];
+        if let Some(m) = module {
+            let (sym, tip) = if overview { ("gearshape", "Settings") } else { ("chart.xyaxis.line", "Overview") };
+            if let Some(img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(&ns(sym), Some(&ns(tip))) {
+                let b = unsafe { NSButton::buttonWithImage_target_action(&img, Some(self), Some(sel!(toggleMode:)), mtm) };
+                b.setBordered(false);
+                b.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+                b.setToolTip(Some(&ns(tip)));
+                head.push(Retained::into_super(Retained::into_super(b)));
+            }
+            let on = prefs::lock().on(&format!("{}.show", m.key()));
+            let sw = small_switch(mtm, on);
+            sw.setToolTip(Some(&ns("Show in the menu bar")));
+            unsafe {
+                sw.setTarget(Some(self));
+                sw.setAction(Some(sel!(moduleSwitch:)));
+            }
+            head.push(Retained::into_super(Retained::into_super(sw)));
+        }
+        let refs: Vec<&NSView> = head.iter().map(|v| &**v).collect();
+        let header = NSStackView::stackViewWithViews(&objc2_foundation::NSArray::from_slice(&refs), mtm);
+        header.setSpacing(12.0);
+        header.setTranslatesAutoresizingMaskIntoConstraints(false);
+        detail.addSubview(&header);
+        header.topAnchor().constraintEqualToAnchor_constant(&detail.safeAreaLayoutGuide().topAnchor(), 8.0).setActive(true);
+        header.leadingAnchor().constraintEqualToAnchor_constant(&detail.leadingAnchor(), 24.0).setActive(true);
+        header.trailingAnchor().constraintEqualToAnchor_constant(&detail.trailingAnchor(), -24.0).setActive(true);
+
+        if let (true, Some(m)) = (overview, module) {
+            // Live overview: the popover panel at pane width, scrollable.
+            let w = detail.frame().size.width.max(500.0) - 32.0;
+            let pv = PanelView::new(mtm, self.as_ref(), false);
+            pv.set_kind(m);
+            pv.fit_width(w);
+            let scroll = NSScrollView::new(mtm);
+            scroll.setDocumentView(Some(&pv));
+            scroll.setDrawsBackground(false);
+            scroll.setHasVerticalScroller(true);
+            scroll.setAutohidesScrollers(true);
+            scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
+            detail.addSubview(&scroll);
+            scroll.topAnchor().constraintEqualToAnchor_constant(&header.bottomAnchor(), 8.0).setActive(true);
+            scroll.bottomAnchor().constraintEqualToAnchor(&detail.bottomAnchor()).setActive(true);
+            scroll.leadingAnchor().constraintEqualToAnchor_constant(&detail.leadingAnchor(), 16.0).setActive(true);
+            scroll.trailingAnchor().constraintEqualToAnchor_constant(&detail.trailingAnchor(), -16.0).setActive(true);
+            *self.ivars().panel.borrow_mut() = Some(pv);
+            return;
+        }
+
         let stack = NSStackView::new(mtm);
         stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
         stack.setAlignment(NSLayoutAttribute::Leading);
-        stack.setSpacing(14.0);
-        let title = NSTextField::labelWithString(&ns(PANES[idx].0), mtm);
-        title.setFont(Some(&NSFont::boldSystemFontOfSize(20.0)));
-        stack.addArrangedSubview(&title);
+        stack.setSpacing(12.0);
+        stack.setTranslatesAutoresizingMaskIntoConstraints(false);
+        let full = |v: &NSView| v.widthAnchor().constraintEqualToAnchor(&stack.widthAnchor()).setActive(true);
+        if idx == DASHBOARD {
+            self.dashboard(&stack);
+        }
+        // Consecutive labelled rows share one card; other rows stand alone.
+        let mut group: Vec<Retained<NSView>> = vec![];
+        let flush = |group: &mut Vec<Retained<NSView>>| {
+            if !group.is_empty() {
+                let c = card(group, mtm);
+                stack.addArrangedSubview(&c);
+                full(&c);
+                group.clear();
+            }
+        };
         for (i, row) in ROWS.iter().enumerate().filter(|(_, r)| r.pane == idx) {
             let Some(ctl) = self.control_for(i, row) else { continue };
-            if row.label.is_empty() {
-                stack.addArrangedSubview(&ctl);
-            } else {
-                let label = NSTextField::labelWithString(&ns(row.label), mtm);
-                label.widthAnchor().constraintEqualToConstant(220.0).setActive(true);
-                let line = NSStackView::stackViewWithViews(
-                    &objc2_foundation::NSArray::from_slice(&[label.as_ref() as &NSView, &*ctl]),
-                    mtm,
-                );
-                line.setSpacing(12.0);
-                stack.addArrangedSubview(&line);
+            match row.ctl {
+                _ if !row.label.is_empty() => group.push(line(row.label, &ctl, mtm)),
+                Ctl::Widgets(_) => {
+                    flush(&mut group);
+                    let c = card(&[ctl], mtm);
+                    stack.addArrangedSubview(&c);
+                    full(&c);
+                }
+                Ctl::Section(t) => {
+                    flush(&mut group);
+                    if !t.is_empty() {
+                        stack.addArrangedSubview(&ctl);
+                    }
+                }
+                _ => {
+                    flush(&mut group);
+                    stack.addArrangedSubview(&ctl);
+                }
             }
         }
-        if idx == 8 && engine::state().sensors.fan_count == 0 {
+        flush(&mut group);
+        if idx == SENSORS && engine::state().sensors.fan_count == 0 {
             let l = NSTextField::labelWithString(&ns("This Mac has no fans, so no fan options are shown."), mtm);
             l.setTextColor(Some(&NSColor::secondaryLabelColor()));
             l.setFont(Some(&NSFont::systemFontOfSize(11.0)));
             stack.addArrangedSubview(&l);
         }
-        stack.setTranslatesAutoresizingMaskIntoConstraints(false);
-        detail.addSubview(&stack);
-        stack.topAnchor().constraintEqualToAnchor_constant(&detail.safeAreaLayoutGuide().topAnchor(), 18.0).setActive(true);
-        stack.leadingAnchor().constraintEqualToAnchor_constant(&detail.leadingAnchor(), 32.0).setActive(true);
-        stack.trailingAnchor().constraintLessThanOrEqualToAnchor_constant(&detail.trailingAnchor(), -24.0).setActive(true);
+        // Scrollable: General and Sensors are taller than the window.
+        let doc: Retained<Flip> = unsafe { msg_send![Flip::alloc(mtm), init] };
+        doc.setTranslatesAutoresizingMaskIntoConstraints(false);
+        doc.addSubview(&stack);
+        stack.topAnchor().constraintEqualToAnchor_constant(&doc.topAnchor(), 8.0).setActive(true);
+        stack.bottomAnchor().constraintEqualToAnchor_constant(&doc.bottomAnchor(), -20.0).setActive(true);
+        stack.leadingAnchor().constraintEqualToAnchor_constant(&doc.leadingAnchor(), 8.0).setActive(true);
+        stack.trailingAnchor().constraintEqualToAnchor_constant(&doc.trailingAnchor(), -8.0).setActive(true);
+        let scroll = NSScrollView::new(mtm);
+        scroll.setDocumentView(Some(&doc));
+        scroll.setDrawsBackground(false);
+        scroll.setHasVerticalScroller(true);
+        scroll.setAutohidesScrollers(true);
+        scroll.setTranslatesAutoresizingMaskIntoConstraints(false);
+        detail.addSubview(&scroll);
+        let clip = scroll.contentView();
+        doc.topAnchor().constraintEqualToAnchor(&clip.topAnchor()).setActive(true);
+        doc.leadingAnchor().constraintEqualToAnchor(&clip.leadingAnchor()).setActive(true);
+        doc.widthAnchor().constraintEqualToAnchor(&clip.widthAnchor()).setActive(true);
+        scroll.topAnchor().constraintEqualToAnchor_constant(&header.bottomAnchor(), 8.0).setActive(true);
+        scroll.bottomAnchor().constraintEqualToAnchor(&detail.bottomAnchor()).setActive(true);
+        scroll.leadingAnchor().constraintEqualToAnchor_constant(&detail.leadingAnchor(), 16.0).setActive(true);
+        scroll.trailingAnchor().constraintEqualToAnchor_constant(&detail.trailingAnchor(), -16.0).setActive(true);
+    }
+
+    /// Stats Dashboard: this Mac's hardware at a glance.
+    fn dashboard(&self, stack: &NSStackView) {
+        let mtm = self.mtm();
+        let st = engine::state();
+        let hw = &st.hw;
+        let top = NSStackView::new(mtm);
+        top.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+        top.setAlignment(NSLayoutAttribute::CenterX);
+        top.setSpacing(6.0);
+        stack.addArrangedSubview(&top);
+        top.widthAnchor().constraintEqualToAnchor(&stack.widthAnchor()).setActive(true);
+        let center = |v: &NSView| top.addArrangedSubview(v);
+        if let Some(img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(&ns("laptopcomputer"), None) {
+            let cfg = objc2_app_kit::NSImageSymbolConfiguration::configurationWithPointSize_weight(56.0, 0.0);
+            let iv = NSImageView::imageViewWithImage(&img.imageWithSymbolConfiguration(&cfg).unwrap_or(img), mtm);
+            iv.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+            center(&iv);
+        }
+        let name = NSTextField::labelWithString(&ns(hw.marketing.as_deref().unwrap_or(&hw.model)), mtm);
+        name.setFont(Some(&NSFont::boldSystemFontOfSize(17.0)));
+        center(&name);
+        let os = NSTextField::labelWithString(&ns(&hw.os.replace("Version", "macOS")), mtm);
+        os.setTextColor(Some(&NSColor::secondaryLabelColor()));
+        center(&os);
+
+        let value = |s: &str| {
+            let l = NSTextField::wrappingLabelWithString(&ns(s), mtm);
+            l.setAlignment(objc2_app_kit::NSTextAlignment::Right);
+            l
+        };
+        let mk = |rows: &[(&str, String)]| {
+            let lines: Vec<Retained<NSView>> = rows.iter().map(|(k, v)| line(k, &value(v), mtm)).collect();
+            let c = card(&lines, mtm);
+            stack.addArrangedSubview(&c);
+            c.widthAnchor().constraintEqualToAnchor(&stack.widthAnchor()).setActive(true);
+        };
+        let gpu = if st.gpu.name.is_empty() { hw.chip.clone() } else { st.gpu.name.clone() };
+        let gpu = match st.gpu.cores {
+            Some(c) => format!("{gpu} ({c} cores)"),
+            None => gpu,
+        };
+        let disk = crate::collect::storage::root_volume().map(|(n, t)| format!("{n} ({})", format::disk_size(t))).unwrap_or_else(|| "—".into());
+        mk(&[
+            (
+                "Processor",
+                format!("{}\n{} cores\n{} efficiency cores\n{} performance cores", hw.chip, hw.logical, hw.e_cores(), hw.p_cores()),
+            ),
+            ("Memory", format::gb(hw.memsize).replace(".0 GB", " GB")),
+            ("Graphics", gpu),
+            ("Disks", disk),
+            ("Display", display_text(mtm)),
+        ]);
+        let serial = crate::ffi::first_service("IOPlatformExpertDevice").and_then(|e| {
+            let s = crate::ffi::props(e).and_then(|p| crate::ffi::get_str(&p, "IOPlatformSerialNumber"));
+            unsafe { crate::ffi::IOObjectRelease(e) };
+            s
+        });
+        mk(&[("Model identifier", hw.model.clone()), ("Serial number", serial.unwrap_or_else(|| "—".into()))]);
+        mk(&[("Uptime", uptime_text())]);
+    }
+}
+
+/// Main display: name, pixel size and refresh rate.
+fn display_text(mtm: MainThreadMarker) -> String {
+    let Some(sc) = objc2_app_kit::NSScreen::mainScreen(mtm) else { return "—".into() };
+    let f = sc.frame();
+    let k = sc.backingScaleFactor();
+    format!(
+        "{}\n{:.0}x{:.0}, {}Hz",
+        sc.localizedName(),
+        f.size.width * k,
+        f.size.height * k,
+        sc.maximumFramesPerSecond()
+    )
+}
+
+/// "2 days, 20 hours" since kern.boottime.
+fn uptime_text() -> String {
+    let mut tv: libc::timeval = unsafe { std::mem::zeroed() };
+    let buf = unsafe { std::slice::from_raw_parts_mut(&mut tv as *mut _ as *mut u8, std::mem::size_of::<libc::timeval>()) };
+    if crate::ffi::sysctl_raw("kern.boottime", buf).is_none() {
+        return "—".into();
+    }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let secs = (now - tv.tv_sec).max(0);
+    let (d, h, m) = (secs / 86400, secs % 86400 / 3600, secs % 3600 / 60);
+    let plural = |n: i64, u: &str| format!("{n} {u}{}", if n == 1 { "" } else { "s" });
+    if d > 0 {
+        format!("{}, {}", plural(d, "day"), plural(h, "hour"))
+    } else {
+        format!("{}, {}", plural(h, "hour"), plural(m, "minute"))
     }
 }
 
@@ -637,6 +969,11 @@ pub fn tick() {
     SETTINGS.with(|s| {
         let Some(s) = s.borrow().clone() else { return };
         let visible = s.ivars().window.borrow().as_ref().is_some_and(|w| w.isVisible());
+        if visible {
+            if let Some(pv) = s.ivars().panel.borrow().as_ref() {
+                pv.fit_width(pv.frame().size.width);
+            }
+        }
         if visible && s.ivars().pane.get() == PERFORMANCE {
             if let Some(l) = s.ivars().live.borrow().as_ref() {
                 l.setStringValue(&ns(&diag_text()));
@@ -681,7 +1018,12 @@ pub fn render_panes(mtm: MainThreadMarker, dir: &std::path::Path) {
     }
     w.setAlphaValue(0.0);
     w.orderFrontRegardless();
-    for (i, (name, _)) in PANES.iter().enumerate() {
+    let shots = PANES.iter().enumerate().flat_map(|(i, (n, _))| {
+        let both = pane_module(i).is_some();
+        [(i, n.to_string(), true), (i, format!("{n} settings"), false)].into_iter().take(if both { 2 } else { 1 })
+    });
+    for (i, name, overview) in shots {
+        s.ivars().overview.set(overview);
         s.show_pane(i);
         if let Some(v) = w.contentView() {
             v.layoutSubtreeIfNeeded();
@@ -690,12 +1032,13 @@ pub fn render_panes(mtm: MainThreadMarker, dir: &std::path::Path) {
             if let Err(e) = super::checks::save_png(&v, &file) {
                 eprintln!("{}: {e}", file.display());
             }
-            if i == 0 {
+            if i == 0 && overview {
                 if let Some(t) = s.ivars().table.borrow().as_ref() {
                     let _ = super::checks::save_png(t, &dir.join("sidebar.png"));
                 }
             }
         }
     }
+    s.ivars().overview.set(true);
     w.orderOut(None);
 }
