@@ -1,0 +1,99 @@
+# Veyra
+
+**Know your Mac.**
+
+A lightweight, Rust-powered system monitor for macOS. Monochrome, minimalist,
+native macOS — it lives in the menu bar.
+
+CPU, GPU, memory, network, storage, battery, sensors and Bluetooth — each as
+its own menu bar item with a popover, plus a Settings window. No WebView, no
+background services, no telemetry, no accounts. The only network traffic is
+the optional internet check (a TCP handshake to 1.1.1.1, no data) and the
+opt-in public IP lookup (ipinfo.io), both switchable in Settings → Network.
+
+Original clean-room implementation: original name, icon, code and visuals.
+
+## Install
+
+1. Build the DMG (see below), open `app/dist/Veyra-1.0.0-arm64.dmg` and drag **Veyra** to Applications.
+2. The build is ad-hoc signed, not notarized. The first time, right-click
+   Veyra → **Open** (or System Settings → Privacy & Security → Open Anyway).
+3. Veyra has no Dock icon. Click any of its menu bar items, then the gear
+   icon, to open Settings. Opening the app again from Finder also opens Settings.
+
+## Use
+
+* Click an item to open its popover; click outside to close it.
+* ⌘-drag items to reorder them (macOS remembers the order).
+* Settings → Menu Bar turns modules on/off. Hidden modules stop sampling.
+* Each module has its own style and update interval; temperature units,
+  network units (bytes/bits), history length, colours, labels, Dock icon,
+  Low Power Mode behaviour and launch at login live in Settings.
+* Preferences are saved to `~/Library/Application Support/Veyra/settings.conf`.
+
+## Build from source
+
+Requirements: macOS 13+ on Apple Silicon, Xcode Command Line Tools, Rust 1.85+.
+
+```sh
+cd app
+cargo build --release              # target/release/veyra
+cargo test --release               # unit tests (ring buffer, prefs, units, SMC layout, net counters)
+./target/release/veyra          # run from the terminal (menu bar app)
+./scripts/package.sh               # dist/Veyra.app + dist/Veyra-<version>-arm64.dmg
+```
+
+Developer options:
+
+| Option | What it does |
+|---|---|
+| `--screenshot out.png` | Runs ~3 s, renders the menu bar widgets and four popovers to a PNG, exits. Never shows a window. |
+| `--self-test out.json` | Runs ~3 s, clicks the CPU item, toggles a module, checks widgets/popovers/sensors/footprint, writes JSON, exits. |
+| `--settings-shots dir` | Renders every Settings pane to PNGs (window stays transparent). |
+| `--write-iconset dir` | Exports the app icon as an `.iconset`. |
+| `VEYRA_DIAG=1` | Prints own CPU/memory, per-collector timings and each menu bar repaint to stderr. |
+| `scripts/measure.sh <bin> default\|all <secs>` | Runs the app with a scratch HOME and reports its average CPU and memory with popovers closed. |
+| `scripts/validate.sh` | Runs a self-test and prints Veyra's readings next to `vm_stat`, `netstat`, `df`, `pmset`, `ioreg` and `sysctl`. |
+
+Checks use in-memory preferences and never touch your saved settings.
+
+## Architecture
+
+```
+app/src/
+  main.rs            entry point, modes
+  engine.rs          central scheduler thread, shared snapshot, needs/intervals, sleep & Low Power handling
+  history.rs         bounded ring buffer
+  prefs.rs           key=value preferences with defaults, atomic save
+  format.rs          unit formatting
+  ffi.rs             read-only IOKit / Mach / sysctl / SystemConfiguration bindings
+  collect/           monitoring logic (no UI)
+    cpu.rs memory.rs network.rs storage.rs gpu.rs battery.rs
+    sensors.rs smc.rs (read-only SMC client) bluetooth.rs process.rs
+  ui/                presentation (AppKit via objc2; reads snapshots only)
+    menubar.rs       status items, popover, refresh timer, sleep/wake observers
+    glyph.rs         menu bar widgets (text, charts, bars, arrows, battery)
+    panel.rs         popover content per module
+    settings.rs      Settings window (sidebar + 13 panes, diagnostics)
+    draw.rs icon.rs checks.rs
+```
+
+Data flow: one collector thread samples each needed collector at its own
+interval and writes into a mutex-protected `State` (latest snapshots + ring
+buffers). The main thread reads it from one coalesced timer, repaints changed
+menu bar items, and draws the open popover. Nothing renders while popovers are
+closed except menu bar items whose value changed.
+
+Why no Tauri/WebView: every surface here (status items, popovers, settings) is
+native AppKit, which keeps memory around 25 MB. Why not the `sysinfo` crate:
+its process memory is resident size, while Activity Monitor shows the physical
+footprint; reading `proc_pid_rusage` directly matches Activity Monitor and
+avoids a dependency. Dependencies: `objc2`, `objc2-foundation`,
+`objc2-app-kit`, `block2`, `libc`.
+
+See [`app/COMPATIBILITY.md`](app/COMPATIBILITY.md) for hardware support and data sources,
+[`app/PERFORMANCE.md`](app/PERFORMANCE.md) for measurements, [`app/MECHANICS.md`](app/MECHANICS.md) for every default value.
+
+## License
+
+[MIT](LICENSE)

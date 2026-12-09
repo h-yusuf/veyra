@@ -1,0 +1,24 @@
+[package]
+name = "veyra"
+version = "1.0.0"
+edition = "2021"
+description = "A lightweight, Rust-powered system monitor for macOS."
+license = "MIT"
+
+[[bin]]
+name = "veyra"
+path = "src/main.rs"
+
+[dependencies]
+objc2 = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit = "0.3"
+block2 = "0.6"
+libc = "0.2"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

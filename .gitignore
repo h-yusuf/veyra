@@ -1,0 +1,18 @@
+.DS_Store
+app/target/
+app/dist/
+app/shots/
+
+# craft-anything workspace (local agent state, not source)
+agent-session.jsonl
+build-activity.log
+craft.json
+feed.json
+usage.json
+inbox/
+investigation.cany/
+pinned/
+checks/
+capture/
+attachments/
+reference/

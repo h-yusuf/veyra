@@ -1,0 +1,387 @@
+{
+ "version": 1,
+ "values": [
+  {
+   "name": "CPU sampling interval",
+   "group": "sampling",
+   "value": 1.0,
+   "unit": "s",
+   "source": "person's request §7 (recommended defaults)"
+  },
+  {
+   "name": "network sampling interval",
+   "group": "sampling",
+   "value": 1.0,
+   "unit": "s",
+   "source": "person's request §7"
+  },
+  {
+   "name": "GPU sampling interval",
+   "group": "sampling",
+   "value": 2.0,
+   "unit": "s",
+   "source": "person's request §7"
+  },
+  {
+   "name": "memory sampling interval",
+   "group": "sampling",
+   "value": 2.0,
+   "unit": "s",
+   "source": "person's request §7"
+  },
+  {
+   "name": "storage capacity interval",
+   "group": "sampling",
+   "value": 5.0,
+   "unit": "s",
+   "source": "person's request §7"
+  },
+  {
+   "name": "disk throughput interval",
+   "group": "sampling",
+   "value": 1.0,
+   "unit": "s",
+   "estimated": true
+  },
+  {
+   "name": "temperature and power interval",
+   "group": "sampling",
+   "value": 5.0,
+   "unit": "s",
+   "source": "person's request §7"
+  },
+  {
+   "name": "battery interval",
+   "group": "sampling",
+   "value": 30.0,
+   "unit": "s",
+   "source": "person's request §7"
+  },
+  {
+   "name": "Bluetooth interval",
+   "group": "sampling",
+   "value": 60.0,
+   "unit": "s",
+   "source": "person's request §7"
+  },
+  {
+   "name": "top process interval (only while CPU/Memory popover open)",
+   "group": "sampling",
+   "value": 2.0,
+   "unit": "s",
+   "estimated": true
+  },
+  {
+   "name": "self diagnostics interval",
+   "group": "sampling",
+   "value": 2.0,
+   "unit": "s",
+   "estimated": true
+  },
+  {
+   "name": "minimum interval",
+   "group": "sampling",
+   "value": 0.25,
+   "unit": "s",
+   "estimated": true
+  },
+  {
+   "name": "Low Power Mode interval multiplier",
+   "group": "sampling",
+   "value": 2,
+   "unit": "x",
+   "estimated": true
+  },
+  {
+   "name": "Low Power Mode re-check period",
+   "group": "sampling",
+   "value": 10.0,
+   "unit": "s",
+   "estimated": true
+  },
+  {
+   "name": "pause sampling during system or display sleep",
+   "group": "sampling",
+   "value": true,
+   "source": "person's request §7"
+  },
+  {
+   "name": "history length",
+   "group": "history",
+   "value": 120,
+   "unit": "samples",
+   "estimated": true
+  },
+  {
+   "name": "history length choices",
+   "group": "history",
+   "value": "60 / 120 / 300 / 600",
+   "estimated": true
+  },
+  {
+   "name": "menu bar refresh policy",
+   "group": "menu bar",
+   "value": "Eco",
+   "source": "decided for the person's request §7 (<0.5% idle CPU), measured cost ~17 ms per repaint"
+  },
+  {
+   "name": "Eco threshold multiplier",
+   "group": "menu bar",
+   "value": 2.0,
+   "unit": "x",
+   "estimated": true
+  },
+  {
+   "name": "Eco max widget age",
+   "group": "menu bar",
+   "value": 15.0,
+   "unit": "s",
+   "estimated": true
+  },
+  {
+   "name": "Balanced max widget age",
+   "group": "menu bar",
+   "value": 5.0,
+   "unit": "s",
+   "estimated": true
+  },
+  {
+   "name": "CPU/GPU repaint threshold",
+   "group": "menu bar",
+   "value": 5.0,
+   "unit": "percentage points",
+   "estimated": true
+  },
+  {
+   "name": "memory repaint threshold",
+   "group": "menu bar",
+   "value": 1.0,
+   "unit": "percentage points",
+   "estimated": true
+  },
+  {
+   "name": "network/disk repaint threshold",
+   "group": "menu bar",
+   "value": 0.5,
+   "unit": "log2(KB/s + 64)",
+   "estimated": true
+  },
+  {
+   "name": "temperature repaint threshold",
+   "group": "menu bar",
+   "value": 2.0,
+   "unit": "°C",
+   "estimated": true
+  },
+  {
+   "name": "measured CPU cost per menu bar repaint",
+   "group": "performance",
+   "value": 17,
+   "unit": "ms",
+   "source": "PERFORMANCE.md, ps cputime / repaint count"
+  },
+  {
+   "name": "widget height",
+   "group": "menu bar",
+   "value": 22,
+   "unit": "pt",
+   "estimated": true
+  },
+  {
+   "name": "mini chart width",
+   "group": "menu bar",
+   "value": 34,
+   "unit": "pt",
+   "estimated": true
+  },
+  {
+   "name": "mini chart samples",
+   "group": "menu bar",
+   "value": 24,
+   "unit": "samples",
+   "estimated": true
+  },
+  {
+   "name": "default visible modules",
+   "group": "menu bar",
+   "value": "CPU, Memory, Network, Battery",
+   "estimated": true
+  },
+  {
+   "name": "Bluetooth module default",
+   "group": "menu bar",
+   "value": "off",
+   "source": "person's request §3 Bluetooth"
+  },
+  {
+   "name": "monochrome template icons by default",
+   "group": "appearance",
+   "value": true,
+   "source": "person's request §4"
+  },
+  {
+   "name": "usage elevated threshold",
+   "group": "levels",
+   "value": 60,
+   "unit": "%",
+   "estimated": true
+  },
+  {
+   "name": "usage critical threshold",
+   "group": "levels",
+   "value": 85,
+   "unit": "%",
+   "estimated": true
+  },
+  {
+   "name": "temperature elevated threshold",
+   "group": "levels",
+   "value": 70,
+   "unit": "°C",
+   "estimated": true
+  },
+  {
+   "name": "temperature critical threshold",
+   "group": "levels",
+   "value": 90,
+   "unit": "°C",
+   "estimated": true
+  },
+  {
+   "name": "battery elevated threshold (on battery)",
+   "group": "levels",
+   "value": 20,
+   "unit": "%",
+   "estimated": true
+  },
+  {
+   "name": "battery critical threshold (on battery)",
+   "group": "levels",
+   "value": 10,
+   "unit": "%",
+   "estimated": true
+  },
+  {
+   "name": "battery healthy capacity",
+   "group": "levels",
+   "value": 80,
+   "unit": "% of design",
+   "estimated": true
+  },
+  {
+   "name": "memory pressure levels",
+   "group": "levels",
+   "value": "1 normal / 2 warning / 4 critical",
+   "source": "kern.memorystatus_vm_pressure_level"
+  },
+  {
+   "name": "plausible temperature range",
+   "group": "sensors",
+   "value": "5-125",
+   "unit": "°C",
+   "estimated": true
+  },
+  {
+   "name": "popover width",
+   "group": "popover",
+   "value": 300,
+   "unit": "pt",
+   "estimated": true
+  },
+  {
+   "name": "popover closes on outside click",
+   "group": "popover",
+   "value": true,
+   "source": "person's request §4"
+  },
+  {
+   "name": "top processes shown",
+   "group": "popover",
+   "value": 5,
+   "estimated": true
+  },
+  {
+   "name": "units",
+   "group": "format",
+   "value": "decimal (1 KB = 1000 B) for rates and disks, GiB for memory",
+   "estimated": true
+  },
+  {
+   "name": "open popover",
+   "group": "controls",
+   "value": "click menu bar item",
+   "source": "person's request §4"
+  },
+  {
+   "name": "reorder items",
+   "group": "controls",
+   "value": "Cmd-drag in menu bar",
+   "source": "person's request §4"
+  },
+  {
+   "name": "Dock icon hidden by default",
+   "group": "controls",
+   "value": true,
+   "source": "person's request §4"
+  },
+  {
+   "name": "internet check",
+   "group": "network",
+   "value": true,
+   "source": "person's reference picture (Online/Latency/Jitter)"
+  },
+  {
+   "name": "internet check interval (item shown)",
+   "group": "network",
+   "value": 5,
+   "unit": "s",
+   "estimated": true
+  },
+  {
+   "name": "internet check interval (popover open)",
+   "group": "network",
+   "value": 1,
+   "unit": "s",
+   "estimated": true
+  },
+  {
+   "name": "internet check timeout",
+   "group": "network",
+   "value": 0.9,
+   "unit": "s",
+   "estimated": true
+  },
+  {
+   "name": "jitter window",
+   "group": "network",
+   "value": 10,
+   "unit": "samples",
+   "estimated": true
+  },
+  {
+   "name": "connectivity history cells",
+   "group": "network",
+   "value": 90,
+   "source": "person's reference picture (3 rows x 30)"
+  },
+  {
+   "name": "public IP lookup",
+   "group": "network",
+   "value": false,
+   "estimated": true
+  },
+  {
+   "name": "network top processes",
+   "group": "network",
+   "value": 8,
+   "source": "person's reference picture"
+  },
+  {
+   "name": "per-process traffic snapshot period",
+   "group": "network",
+   "value": 2,
+   "unit": "s",
+   "estimated": true
+  }
+ ]
+}

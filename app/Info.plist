@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleExecutable</key>
+	<string>veyra</string>
+	<key>CFBundleIdentifier</key>
+	<string>app.veyra.monitor</string>
+	<key>CFBundleName</key>
+	<string>Veyra</string>
+	<key>CFBundleDisplayName</key>
+	<string>Veyra</string>
+	<key>CFBundleIconFile</key>
+	<string>Veyra</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>LSArchitecturePriority</key>
+	<array>
+		<string>arm64</string>
+	</array>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Veyra lists your connected Bluetooth devices and their battery levels. Nothing leaves your Mac.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>macOS only reveals the Wi-Fi network name to apps with Location access. Veyra never stores or sends your location.</string>
+	<key>NSHumanReadableCopyright</key>
+	<string>Veyra — Know your Mac. MIT License.</string>
+</dict>
+</plist>

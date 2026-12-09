@@ -1,0 +1,691 @@
+//! Popover content: one custom-drawn view per module. Drawing only happens
+//! while the popover is visible; the same code measures the height.
+
+use super::draw::{self, chart, fill_round, font, mono, rect, text, text_right, text_width, usage_level, Level, W};
+use crate::collect::sensors::Group;
+use crate::engine::{self, Module, State, MODULES};
+use crate::format;
+use crate::prefs::{self, Prefs};
+use objc2::rc::Retained;
+use objc2::runtime::{AnyObject, Sel};
+use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
+use objc2_app_kit::{NSButton, NSColor, NSImage, NSView};
+use objc2_foundation::{NSRect, NSString};
+use std::cell::Cell;
+
+pub const WIDTH: f64 = 300.0;
+const PAD: f64 = 14.0;
+
+pub struct P {
+    pub y: f64,
+    pub draw: bool,
+}
+
+impl P {
+    fn right(&self) -> f64 {
+        WIDTH - PAD
+    }
+    fn inner(&self) -> f64 {
+        WIDTH - 2.0 * PAD
+    }
+    fn gap(&mut self, h: f64) {
+        self.y += h;
+    }
+    fn header(&mut self, title: &str, subtitle: &str) {
+        if self.draw {
+            text(title, PAD, self.y, &font(13.0, W::Semibold), &draw::label());
+            if !subtitle.is_empty() {
+                text(subtitle, PAD, self.y + 17.0, &font(11.0, W::Regular), &draw::secondary());
+            }
+        }
+        self.y += if subtitle.is_empty() { 22.0 } else { 38.0 };
+    }
+    fn big(&mut self, value: &str, level: Level, caption: &str) {
+        if self.draw {
+            let w = text(value, PAD, self.y, &mono(26.0, W::Semibold), &draw::level_color(level));
+            if !caption.is_empty() {
+                text(caption, PAD + w + 8.0, self.y + 12.0, &font(11.0, W::Regular), &draw::secondary());
+            }
+        }
+        self.y += 36.0;
+    }
+    fn two_big(&mut self, a: (&str, &str, Retained<NSColor>), b: (&str, &str, Retained<NSColor>)) {
+        if self.draw {
+            let half = self.inner() / 2.0;
+            for (i, (label, value, color)) in [a, b].into_iter().enumerate() {
+                let x = PAD + i as f64 * half;
+                fill_round(rect(x, self.y + 5.0, 6.0, 6.0), 3.0, &color);
+                text(label, x + 10.0, self.y, &font(11.0, W::Regular), &draw::secondary());
+                text(value, x, self.y + 15.0, &mono(19.0, W::Semibold), &draw::label());
+            }
+        }
+        self.y += 44.0;
+    }
+    fn chart(&mut self, series: &[(Vec<f32>, Retained<NSColor>)], slots: usize, h: f64) {
+        if self.draw {
+            let r = rect(PAD, self.y, self.inner(), h);
+            fill_round(r, 6.0, &NSColor::labelColor().colorWithAlphaComponent(0.05));
+            let inner = rect(r.origin.x + 2.0, r.origin.y + 3.0, r.size.width - 4.0, r.size.height - 5.0);
+            let fill = series.len() == 1;
+            for (v, c) in series {
+                let f = fill.then(|| c.colorWithAlphaComponent(0.14));
+                chart(inner, v, slots, c, f.as_deref(), 1.25);
+            }
+        }
+        self.y += h + 10.0;
+    }
+    fn section(&mut self, title: &str) {
+        self.y += 4.0;
+        if self.draw {
+            fill_round(rect(PAD, self.y, self.inner(), 0.5), 0.0, &NSColor::separatorColor());
+            text(title, PAD, self.y + 7.0, &font(11.0, W::Semibold), &draw::secondary());
+        }
+        self.y += 25.0;
+    }
+    fn kv_color(&mut self, k: &str, v: &str, color: Retained<NSColor>) {
+        if self.draw {
+            text(k, PAD, self.y, &font(12.0, W::Regular), &draw::secondary());
+            text_right(v, self.right(), self.y, &mono(12.0, W::Regular), &color);
+        }
+        self.y += 19.0;
+    }
+    fn kv(&mut self, k: &str, v: &str) {
+        self.kv_color(k, v, draw::label());
+    }
+    fn kv_opt(&mut self, k: &str, v: Option<String>) {
+        match v {
+            Some(v) => self.kv(k, &v),
+            None => self.kv_color(k, "Not available", draw::tertiary()),
+        }
+    }
+    fn bar(&mut self, frac: f32, level: Level, h: f64) {
+        if self.draw {
+            let r = rect(PAD, self.y, self.inner(), h);
+            fill_round(r, h / 2.0, &draw::track());
+            let w = r.size.width * frac.clamp(0.0, 1.0) as f64;
+            if w > 0.5 {
+                fill_round(rect(PAD, self.y, w.max(h), h), h / 2.0, &draw::level_fill(level));
+            }
+        }
+        self.y += h + 8.0;
+    }
+    fn note(&mut self, s: &str) {
+        if self.draw {
+            text(s, PAD, self.y, &font(11.0, W::Regular), &draw::tertiary());
+        }
+        self.y += 17.0;
+    }
+    fn cores(&mut self, label: &str, cores: &[f32], avg: Option<f32>) {
+        if cores.is_empty() {
+            return;
+        }
+        if self.draw {
+            text(label, PAD, self.y, &font(11.0, W::Regular), &draw::secondary());
+            if let Some(a) = avg {
+                text_right(&format::pct(a), self.right(), self.y, &mono(11.0, W::Regular), &draw::secondary());
+            }
+            let gap = 3.0;
+            let n = cores.len() as f64;
+            let bw = ((self.inner() - gap * (n - 1.0)) / n).min(22.0);
+            for (i, v) in cores.iter().enumerate() {
+                let x = PAD + i as f64 * (bw + gap);
+                let r = rect(x, self.y + 17.0, bw, 30.0);
+                fill_round(r, 2.5, &draw::track());
+                let h = 30.0 * v.clamp(0.0, 1.0) as f64;
+                if h > 0.5 {
+                    fill_round(rect(x, self.y + 47.0 - h, bw, h), 2.5, &draw::level_fill(usage_level(*v)));
+                }
+            }
+        }
+        self.y += 55.0;
+    }
+}
+
+fn slots(p: &Prefs) -> usize {
+    p.get("perf.history").max(10) as usize
+}
+
+fn procs(pp: &mut P, list: &[crate::collect::process::Proc], by_mem: bool, n: usize) {
+    if n == 0 {
+        return;
+    }
+    pp.section(if by_mem { "Top memory" } else { "Top CPU" });
+    if list.is_empty() {
+        pp.note("Measuring…");
+        return;
+    }
+    for pr in list.iter().take(n) {
+        let v = if by_mem { format::bytes(pr.mem) } else { format!("{:.1}%", pr.cpu) };
+        let mut name = pr.name.clone();
+        let f = font(12.0, W::Regular);
+        while text_width(&name, &f) > WIDTH - 2.0 * PAD - 80.0 && name.chars().count() > 4 {
+            let mut base = name.trim_end_matches('…').to_string();
+            base.pop();
+            name = format!("{}…", base.trim_end());
+        }
+        pp.kv(&name, &v);
+    }
+}
+
+impl P {
+    /// Section divider with a centred title: ──── Title ────
+    fn csection(&mut self, title: &str) {
+        self.y += 6.0;
+        if self.draw {
+            let f = font(11.0, W::Regular);
+            let w = text_width(title, &f) + 16.0;
+            let mid = WIDTH / 2.0;
+            let line = (self.inner() - w) / 2.0;
+            fill_round(rect(PAD, self.y + 7.0, line, 0.5), 0.0, &NSColor::separatorColor());
+            fill_round(rect(mid + w / 2.0, self.y + 7.0, line, 0.5), 0.0, &NSColor::separatorColor());
+            draw::text_center(title, mid, self.y, &f, &draw::tertiary());
+        }
+        self.y += 24.0;
+    }
+}
+
+/// "12.3 KB/s" -> ("12.3", "KB/s")
+fn split_unit(s: &str) -> (String, String) {
+    match s.rsplit_once(' ') {
+        Some((v, u)) => (v.to_string(), u.to_string()),
+        None => (s.to_string(), String::new()),
+    }
+}
+
+thread_local! {
+    static ICONS: std::cell::RefCell<std::collections::HashMap<String, Retained<NSImage>>> = Default::default();
+}
+
+/// App bundle icon for an executable path (or the generic executable icon).
+fn proc_icon(path: &str) -> Retained<NSImage> {
+    let key = match path.find(".app/") {
+        Some(i) => path[..i + 4].to_string(),
+        None => path.to_string(),
+    };
+    ICONS.with(|c| {
+        let mut c = c.borrow_mut();
+        if c.len() > 64 {
+            c.clear();
+        }
+        c.entry(key.clone()).or_insert_with(|| objc2_app_kit::NSWorkspace::sharedWorkspace().iconForFile(&NSString::from_str(&key))).clone()
+    })
+}
+
+/// Upload above the axis (red), download below (blue), each scaled to its own peak.
+fn mirrored(pp: &mut P, up: &[f32], down: &[f32], slots: usize, bits: bool) {
+    let h = 96.0;
+    if pp.draw {
+        let r = rect(PAD, pp.y, pp.inner(), h);
+        let mid = r.origin.y + h / 2.0;
+        let up_max = up.iter().fold(0.0f32, |a, b| a.max(*b));
+        let down_max = down.iter().fold(0.0f32, |a, b| a.max(*b));
+        for (v, max, sign, color) in [(up, up_max, -1.0, draw::up_color()), (down, down_max, 1.0, draw::down_color())] {
+            if v.len() < 2 {
+                continue;
+            }
+            let n = slots.max(v.len()).max(2);
+            let dx = r.size.width / (n - 1) as f64;
+            let x0 = r.origin.x + r.size.width - dx * (v.len() - 1) as f64;
+            let path = objc2_app_kit::NSBezierPath::bezierPath();
+            path.moveToPoint(objc2_foundation::NSPoint::new(x0, mid));
+            for (i, s) in v.iter().enumerate() {
+                let f = if max > 0.0 { (s / max) as f64 } else { 0.0 };
+                path.lineToPoint(objc2_foundation::NSPoint::new(x0 + dx * i as f64, mid + sign * f * (h / 2.0 - 2.0)));
+            }
+            path.lineToPoint(objc2_foundation::NSPoint::new(r.origin.x + r.size.width, mid));
+            path.closePath();
+            color.colorWithAlphaComponent(0.55).setFill();
+            path.fill();
+            color.setStroke();
+            path.setLineWidth(1.0);
+            path.stroke();
+        }
+        fill_round(rect(PAD, mid - 0.5, pp.inner(), 1.0), 0.0, &draw::down_color());
+        let f = font(10.0, W::Regular);
+        text(&format::rate(up_max as f64, bits), PAD, r.origin.y, &f, &draw::secondary());
+        text(&format::rate(down_max as f64, bits), PAD, r.origin.y + h - 13.0, &f, &draw::secondary());
+    }
+    pp.y += h + 4.0;
+}
+
+fn network(pp: &mut P, st: &State, p: &Prefs, bits: bool) {
+    let n = &st.net;
+    let c = &st.conn;
+    if pp.draw {
+        draw::text_center("Network", WIDTH / 2.0, pp.y, &font(13.0, W::Semibold), &draw::label());
+    }
+    pp.gap(34.0);
+
+    // Speeds (left) and internet status (right).
+    if pp.draw {
+        for (i, (rate, label, sym, color)) in [
+            (n.tx_rate, "Upload", "arrow.up", draw::up_color()),
+            (n.rx_rate, "Download", "arrow.down", draw::down_color()),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let y = pp.y + i as f64 * 50.0;
+            fill_round(rect(PAD, y + 2.0, 30.0, 30.0), 7.0, &color.colorWithAlphaComponent(0.18));
+            draw::symbol(sym, rect(PAD + 8.0, y + 10.0, 14.0, 14.0), &color);
+            let (v, u) = split_unit(&format::rate(rate, bits));
+            let w = text(&v, PAD + 40.0, y - 4.0, &mono(22.0, W::Semibold), &color);
+            text(&u, PAD + 42.0 + w, y + 6.0, &font(11.0, W::Semibold), &color);
+            text(label, PAD + 40.0, y + 22.0, &font(11.0, W::Regular), &draw::secondary());
+        }
+        let x = PAD + 152.0;
+        let fmt_ms = |v: Option<f64>| v.map(|v| format!("{v:.2} ms")).unwrap_or_else(|| "—".into());
+        let status = if !p.on("network.check") {
+            "Check off"
+        } else if !c.probed {
+            "Checking…"
+        } else if c.online {
+            "Online"
+        } else {
+            "Offline"
+        };
+        let status_color = if c.probed && !c.online && p.on("network.check") { NSColor::systemRedColor() } else { draw::label() };
+        for (i, (sym, value, caption, color)) in [
+            ("globe", status.to_string(), "Internet connection", status_color),
+            ("timer", fmt_ms(c.latency_ms), "Latency", draw::label()),
+            ("waveform.path.ecg", fmt_ms(c.jitter_ms), "Jitter", draw::label()),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let y = pp.y - 4.0 + i as f64 * 34.0;
+            draw::symbol(sym, rect(x, y + 5.0, 16.0, 16.0), &draw::secondary());
+            text(&value, x + 24.0, y, &font(12.5, W::Semibold), &color);
+            text(caption, x + 24.0, y + 16.0, &font(9.5, W::Regular), &draw::secondary());
+        }
+    }
+    pp.gap(100.0);
+
+    pp.csection("Usage history");
+    let n_slots = slots(p);
+    mirrored(pp, &st.h.net_tx.tail(n_slots), &st.h.net_rx.tail(n_slots), n_slots, bits);
+
+    if p.on("network.check") {
+        pp.csection("Connectivity history");
+        let (cols, rows, gap) = (30usize, 3usize, 2.0);
+        let cell = (pp.inner() - gap * (cols - 1) as f64) / cols as f64;
+        if pp.draw {
+            let hist: Vec<bool> = c.history.iter().copied().collect();
+            for i in 0..cols * rows {
+                let x = PAD + (i % cols) as f64 * (cell + gap);
+                let y = pp.y + (i / cols) as f64 * (cell + gap);
+                let color = match hist.get(i) {
+                    Some(true) => NSColor::systemGreenColor(),
+                    Some(false) => NSColor::systemRedColor(),
+                    None => draw::track(),
+                };
+                fill_round(rect(x, y, cell, cell), 1.5, &color);
+            }
+        }
+        pp.gap(rows as f64 * (cell + gap) + 4.0);
+    }
+
+    pp.csection("Details");
+    for (label, v, color) in [("Total upload", n.tx_total, draw::up_color()), ("Total download", n.rx_total, draw::down_color())] {
+        if pp.draw {
+            fill_round(rect(PAD, pp.y + 3.0, 10.0, 10.0), 2.5, &color);
+            text(label, PAD + 16.0, pp.y, &font(12.0, W::Regular), &draw::secondary());
+            text_right(&format::bytes(v), pp.right(), pp.y, &mono(12.0, W::Semibold), &draw::label());
+        }
+        pp.gap(20.0);
+    }
+
+    pp.csection("Interface");
+    match &n.wifi {
+        Some(w) => {
+            let name = w.ssid.clone().unwrap_or_else(|| format!("{} · ch {}", w.band_ghz, w.channel));
+            pp.kv("Network", &format!("{name} ({})", w.rssi));
+        }
+        None => pp.kv_opt("Network", (!n.kind.is_empty()).then(|| n.kind.to_string())),
+    }
+    pp.kv_opt("Interface", n.iface.as_ref().map(|i| if n.kind.is_empty() { i.clone() } else { format!("{} ({i})", n.kind) }));
+    pp.kv_color("Status", if n.link_up { "Up" } else { "Down" }, if n.link_up { draw::label() } else { NSColor::systemRedColor() });
+    pp.kv_opt("Physical address", n.mac.clone());
+    if n.active.len() > 1 {
+        pp.kv("Active interfaces", &n.active.join(", "));
+    }
+
+    pp.csection("Address");
+    pp.kv_opt("Local IP", n.ip.clone());
+    if !p.on("network.publicip") {
+        pp.kv_color("Public IP", "Off in Settings", draw::tertiary());
+    } else {
+        match &c.public_ip {
+            Some(ip) => pp.kv(
+                "Public IP",
+                &match &c.country {
+                    Some(cc) => format!("{ip} {}", crate::collect::netextra::flag(cc)),
+                    None => ip.clone(),
+                },
+            ),
+            None => pp.kv_color("Public IP", if c.online { "Checking…" } else { "Not available" }, draw::tertiary()),
+        }
+    }
+
+    let top = p.get("network.top").max(0) as usize;
+    if top > 0 {
+        pp.csection("Top processes");
+        let (c1, c2) = (pp.right() - 72.0, pp.right());
+        if pp.draw {
+            text("Process", PAD + 22.0, pp.y, &font(11.0, W::Regular), &draw::tertiary());
+            fill_round(rect(c1 - 11.0, pp.y + 2.0, 11.0, 11.0), 3.0, &draw::down_color());
+            fill_round(rect(c2 - 11.0, pp.y + 2.0, 11.0, 11.0), 3.0, &draw::up_color());
+        }
+        pp.gap(20.0);
+        if st.netprocs.is_empty() {
+            pp.note(if pp.draw { "Measuring…" } else { "" });
+        }
+        let f = font(12.0, W::Regular);
+        for pr in st.netprocs.iter().take(top) {
+            if pp.draw {
+                if let Some(path) = &pr.path {
+                    draw::image_in(&proc_icon(path), rect(PAD, pp.y, 15.0, 15.0));
+                }
+                let mut name = pr.name.clone();
+                while text_width(&name, &f) > c1 - 70.0 - PAD - 22.0 && name.chars().count() > 4 {
+                    let mut base = name.trim_end_matches('…').to_string();
+                    base.pop();
+                    name = format!("{}…", base.trim_end());
+                }
+                text(&name, PAD + 22.0, pp.y, &f, &draw::label());
+                text_right(&format::rate(pr.rx_rate, bits), c1, pp.y, &mono(11.5, W::Regular), &draw::label());
+                text_right(&format::rate(pr.tx_rate, bits), c2, pp.y, &mono(11.5, W::Regular), &draw::label());
+            }
+            pp.gap(20.0);
+        }
+    }
+}
+
+fn content(pp: &mut P, m: Module, st: &State, p: &Prefs) {
+    let fahrenheit = p.get("sensors.unit") == 1;
+    let bits = p.get("network.units") == 1;
+    let t = |c: f64| format::temp(c, fahrenheit);
+    match m {
+        Module::Cpu => {
+            let c = &st.cpu;
+            pp.header("CPU", &st.hw.chip);
+            pp.big(&format::pct(c.total), usage_level(c.total), &format!("User {} · System {}", format::pct(c.user), format::pct(c.system)));
+            pp.chart(&[(st.h.cpu.tail(slots(p)), draw::level_color(usage_level(c.total)))], slots(p), 54.0);
+            if st.hw.perf.len() == c.cores.len() && !st.hw.perf.is_empty() {
+                let pick = |want: bool| c.cores.iter().zip(&st.hw.perf).filter(|(_, p)| **p == want).map(|(v, _)| *v).collect::<Vec<_>>();
+                pp.cores(&format!("Performance cores · {}", st.hw.p_cores()), &pick(true), c.p_avg);
+                pp.cores(&format!("Efficiency cores · {}", st.hw.e_cores()), &pick(false), c.e_avg);
+            } else {
+                pp.cores(&format!("Cores · {}", c.cores.len()), &c.cores, None);
+            }
+            pp.section("Details");
+            pp.kv("Load average", &format!("{:.2}  {:.2}  {:.2}", c.load[0], c.load[1], c.load[2]));
+            pp.kv_opt("Temperature", st.cpu_temp().map(t));
+            pp.kv_opt("Frequency", None);
+            procs(pp, &st.procs.top_cpu, false, p.get("cpu.top") as usize);
+        }
+        Module::Gpu => {
+            let g = &st.gpu;
+            pp.header("GPU", &g.name);
+            if !g.available {
+                pp.note("No GPU statistics exposed by this Mac.");
+                return;
+            }
+            pp.big(&format::pct(g.util), usage_level(g.util), "Device utilization");
+            pp.chart(&[(st.h.gpu.tail(slots(p)), draw::level_color(usage_level(g.util)))], slots(p), 54.0);
+            pp.section("Details");
+            pp.kv_opt("Renderer", g.renderer.map(format::pct));
+            pp.kv_opt("Tiler", g.tiler.map(format::pct));
+            pp.kv_opt("Memory in use", g.mem_used.map(format::bytes));
+            pp.kv_opt("Cores", g.cores.map(|c| c.to_string()));
+            pp.kv_opt("Temperature", st.sensors.avg(Group::Gpu).map(t));
+            pp.kv_opt("Frequency", None);
+            pp.kv_opt("Power", None);
+        }
+        Module::Memory => {
+            let mm = &st.mem;
+            let f = if mm.total > 0 { mm.used as f32 / mm.total as f32 } else { 0.0 };
+            pp.header("Memory", &format!("{} unified memory", format::gb(mm.total)));
+            pp.big(&format::pct(f), Level::Normal, &format!("{} of {} used", format::gb(mm.used), format::gb(mm.total)));
+            let (lvl, name) = match mm.pressure_level {
+                4 => (Level::Critical, "Critical"),
+                2 => (Level::Elevated, "Warning"),
+                _ => (Level::Normal, "Normal"),
+            };
+            pp.kv_color("Memory pressure", &format!("{name} · {}", format::pct(mm.pressure)), draw::level_color(lvl));
+            pp.bar(mm.pressure.max(0.02), lvl, 5.0);
+            pp.chart(&[(st.h.mem.tail(slots(p)), draw::label())], slots(p), 48.0);
+            pp.section("Breakdown");
+            pp.kv("App memory", &format::gb(mm.app));
+            pp.kv("Wired memory", &format::gb(mm.wired));
+            pp.kv("Compressed", &format::gb(mm.compressed));
+            pp.kv("Cached files", &format::gb(mm.cached));
+            pp.kv("Available", &format::gb(mm.free));
+            pp.kv("Swap used", &if mm.swap_total > 0 { format!("{} of {}", format::gb(mm.swap_used), format::gb(mm.swap_total)) } else { "0 GB".into() });
+            procs(pp, &st.procs.top_mem, true, p.get("memory.top") as usize);
+        }
+        Module::Network => network(pp, st, p, bits),
+        Module::Storage => {
+            let d = &st.disk;
+            pp.header("Storage", &format!("{} volume{}", d.volumes.len(), if d.volumes.len() == 1 { "" } else { "s" }));
+            for v in &d.volumes {
+                let used = v.total.saturating_sub(v.available);
+                let f = used as f32 / v.total.max(1) as f32;
+                if pp.draw {
+                    text(&v.name, PAD, pp.y, &font(12.0, W::Medium), &draw::label());
+                    let kind = match (v.internal, v.removable) {
+                        (true, _) => "Internal",
+                        (false, true) => "External · removable",
+                        (false, false) => "External",
+                    };
+                    let tag = format!("{kind}{}", if v.format.is_empty() { String::new() } else { format!(" · {}", v.format) });
+                    text_right(&tag, pp.right(), pp.y + 1.0, &font(10.5, W::Regular), &draw::secondary());
+                }
+                pp.gap(18.0);
+                pp.bar(f, usage_level(f), 6.0);
+                pp.y -= 2.0;
+                pp.note(&format!("{} available of {}", format::bytes(v.available), format::bytes(v.total)));
+                pp.gap(4.0);
+            }
+            pp.section("Activity");
+            pp.two_big(("Read", &format::rate(d.read_rate, false), draw::down_color()), ("Write", &format::rate(d.write_rate, false), draw::up_color()));
+            let r = st.h.disk_r.tail(slots(p));
+            let w = st.h.disk_w.tail(slots(p));
+            let max = r.iter().chain(w.iter()).fold(65536.0f32, |a, b| a.max(*b));
+            pp.chart(&[(r.iter().map(|v| v / max).collect(), draw::down_color()), (w.iter().map(|v| v / max).collect(), draw::up_color())], slots(p), 44.0);
+            pp.kv_opt("SSD temperature", st.sensors.avg(Group::Storage).map(t));
+            pp.kv_opt("SSD health", None);
+        }
+        Module::Battery => {
+            let b = &st.bat;
+            if !st.hw.has_battery || !b.present {
+                pp.header("Battery", "");
+                pp.note("This Mac has no internal battery.");
+                return;
+            }
+            let state = if b.charging {
+                "Charging"
+            } else if b.full {
+                "Fully charged"
+            } else if b.external {
+                "Plugged in, not charging"
+            } else {
+                "On battery"
+            };
+            pp.header("Battery", state);
+            let lvl = if !b.external && b.percent <= 10.0 { Level::Critical } else if !b.external && b.percent <= 20.0 { Level::Elevated } else { Level::Normal };
+            let remaining = b.minutes.map(|m| format!("{} {}", format::minutes(m), if b.charging { "until full" } else { "remaining" }));
+            pp.big(&format!("{:.0}%", b.percent), lvl, remaining.as_deref().unwrap_or(""));
+            pp.bar((b.percent / 100.0) as f32, lvl, 6.0);
+            pp.section("Power");
+            pp.kv_opt(
+                if b.power_w.unwrap_or(0.0) >= 0.0 { "Charging power" } else { "Discharge power" },
+                b.power_w.map(|w| format!("{:.1} W", w.abs())),
+            );
+            pp.kv_opt("Voltage", b.voltage.map(|v| format!("{v:.2} V")));
+            pp.kv_opt("Current", b.amperage_ma.map(|a| format!("{:.0} mA", a)));
+            if b.external {
+                pp.kv_opt("Power adapter", match (&b.adapter_name, b.adapter_watts) {
+                    (Some(n), _) => Some(n.clone()),
+                    (None, Some(w)) => Some(format!("{w} W")),
+                    _ => None,
+                });
+            }
+            pp.section("Health");
+            pp.kv_opt("Maximum capacity", b.health.map(|h| format!("{h:.0}%")));
+            pp.kv_color(
+                "Condition",
+                match b.health {
+                    Some(h) if h >= 80.0 => "Normal",
+                    Some(_) => "Reduced capacity",
+                    None => "Not available",
+                },
+                if b.health.is_some_and(|h| h < 80.0) { NSColor::systemOrangeColor() } else { draw::label() },
+            );
+            pp.kv_opt("Cycle count", b.cycles.map(|c| c.to_string()));
+            pp.kv_opt("Design capacity", b.design_mah.map(|c| format!("{c} mAh")));
+            pp.kv_opt("Temperature", st.battery_temp().map(t));
+        }
+        Module::Sensors => {
+            let s = &st.sensors;
+            pp.header("Sensors", st.hw.marketing.as_deref().unwrap_or(&st.hw.model));
+            if !s.available {
+                pp.note(if st.seq == 0 { "Reading sensors…" } else { "No readable sensors on this Mac." });
+                return;
+            }
+            pp.section("Temperature");
+            for g in [Group::Cpu, Group::Gpu, Group::Battery, Group::Storage] {
+                if let (Some(a), Some(mx)) = (s.avg(g), s.max(g)) {
+                    pp.kv_color(&format!("{} (avg · max)", g.title()), &format!("{} · {}", t(a), t(mx)), draw::level_color(draw::temp_level(mx)));
+                }
+            }
+            if !s.power.is_empty() {
+                pp.section("Power");
+                for (l, v) in &s.power {
+                    pp.kv(l, &format!("{v:.2} W"));
+                }
+            }
+            if !s.voltage.is_empty() || !s.current.is_empty() {
+                pp.section("Voltage · current");
+                for (l, v) in &s.voltage {
+                    pp.kv(l, &format!("{v:.2} V"));
+                }
+                for (l, v) in &s.current {
+                    pp.kv(l, &format!("{v:.2} A"));
+                }
+            }
+            if s.fan_count > 0 && p.on("sensors.fans") {
+                pp.section("Fans");
+                for f in &s.fans {
+                    let range = match (f.min, f.max) {
+                        (Some(a), Some(b)) if b > 0.0 => format!("  ({:.0}–{:.0})", a, b),
+                        _ => String::new(),
+                    };
+                    pp.kv(&format!("Fan {}", f.id + 1), &format!("{:.0} rpm{range}", f.rpm));
+                }
+            }
+            let others: Vec<_> = s.temps.iter().filter(|x| x.group == Group::Other).collect();
+            pp.section(&format!("All sensors · {}", s.temps.len()));
+            let mut shown = s.temps.iter().filter(|x| x.group != Group::Other).take(8).collect::<Vec<_>>();
+            shown.extend(others.iter().take(4));
+            for x in shown {
+                pp.kv_color(&format!("{} {}", x.group.title(), x.key), &t(x.value), draw::secondary());
+            }
+        }
+        Module::Bluetooth => {
+            let b = &st.bt;
+            pp.header("Bluetooth", "");
+            if !b.sampled {
+                pp.note("Looking for devices…");
+                return;
+            }
+            if !b.available {
+                pp.note("Bluetooth is not available.");
+                return;
+            }
+            let connected: Vec<_> = b.devices.iter().filter(|d| d.connected).collect();
+            pp.section(&format!("Connected · {}", connected.len()));
+            if connected.is_empty() {
+                pp.note("No connected devices.");
+            }
+            for d in connected {
+                pp.kv_opt(&d.name, d.battery.map(|b| format!("{b}%")).or(Some("Connected".into())));
+            }
+            let other = b.devices.iter().filter(|d| !d.connected).count();
+            if other > 0 {
+                pp.note(&format!("{other} paired device{} not connected", if other == 1 { "" } else { "s" }));
+            }
+        }
+    }
+    let _ = MODULES;
+}
+
+fn footer(pp: &mut P, st: &State, p: &Prefs) {
+    if !p.on("perf.diag") {
+        return;
+    }
+    pp.gap(4.0);
+    let s = format!("Veyra · {:.1}% CPU · {} memory", st.diag.app_cpu, format::bytes(st.diag.app_mem));
+    pp.note(&s);
+}
+
+/// Lay out (and optionally draw) a panel; returns its height.
+pub fn paint(m: Module, draw: bool) -> f64 {
+    let p = prefs::lock();
+    let st = engine::state();
+    let mut pp = P { y: 14.0, draw };
+    content(&mut pp, m, &st, &p);
+    footer(&mut pp, &st, &p);
+    pp.y + 8.0
+}
+
+pub struct PanelIvars {
+    kind: Cell<usize>,
+}
+
+define_class!(
+    #[unsafe(super(NSView))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "PBPanelView"]
+    #[ivars = PanelIvars]
+    pub struct PanelView;
+
+    impl PanelView {
+        #[unsafe(method(isFlipped))]
+        fn is_flipped(&self) -> bool {
+            true
+        }
+
+        #[unsafe(method(drawRect:))]
+        fn draw_rect(&self, _r: NSRect) {
+            paint(self.kind(), true);
+        }
+    }
+);
+
+impl PanelView {
+    pub fn new(mtm: MainThreadMarker, target: &AnyObject, buttons: bool) -> Retained<Self> {
+        let this = Self::alloc(mtm).set_ivars(PanelIvars { kind: Cell::new(0) });
+        let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: rect(0.0, 0.0, WIDTH, 300.0)] };
+        if buttons {
+            let add = |symbol: &str, tip: &str, action: Sel, x: f64| {
+                let Some(img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(symbol), Some(&NSString::from_str(tip))) else { return };
+                let b = unsafe { NSButton::buttonWithImage_target_action(&img, Some(target), Some(action), mtm) };
+                b.setBordered(false);
+                b.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+                b.setToolTip(Some(&NSString::from_str(tip)));
+                b.setFrame(rect(x, 12.0, 20.0, 20.0));
+                this.addSubview(&b);
+            };
+            add("gearshape", "Settings…", sel!(openSettings:), WIDTH - PAD - 46.0);
+            add("power", "Quit Veyra", sel!(quitApp:), WIDTH - PAD - 20.0);
+        }
+        this
+    }
+    pub fn kind(&self) -> Module {
+        MODULES[self.ivars().kind.get()]
+    }
+    pub fn set_kind(&self, m: Module) {
+        self.ivars().kind.set(m.index());
+    }
+}
