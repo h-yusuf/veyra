@@ -262,7 +262,7 @@ pub fn self_test(mtm: MainThreadMarker, path: PathBuf) {
                 prefs::lock().set(k, *v);
             }
             menubar::apply_prefs(mtm);
-            let restored = shown() && (width() - w0).abs() < 8.0;
+            let restored = shown() && (width() - w0).abs() < 0.5;
             steps.push(Step {
                 step: "widgets",
                 passed: w0 > 4.0 && w1 > w0 && order == [Widget::LineChart, Widget::Mini] && hidden && restored,
