@@ -26,7 +26,7 @@ Veyra is a Rust clone of [Stats](https://github.com/exelban/stats) by Serhiy Myt
 * Click an item to open its popover; click outside to close it.
 * ⌘-drag items to reorder them (macOS remembers the order).
 * Settings → Menu Bar turns modules on/off. Hidden modules stop sampling.
-* Settings → Menu Bar shows a widget strip per module: click a widget to
+* Each module's Settings pane starts with a widget strip: click a widget to
   toggle it, drag to reorder, and enable several widgets per module (the
   Network State widget is a status dot). A module with no widgets on is hidden.
 * Each module has its own update interval; temperature units,
