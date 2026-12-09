@@ -1,7 +1,7 @@
 # Veyra stage 1: Stats-style menu bar widget system
 
 Date: 2026-12-09
-Status: draft, owner answers folded in, awaiting approval
+Status: approved by owner 2026-12-09
 
 ## Intent
 
