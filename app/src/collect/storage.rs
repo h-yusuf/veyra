@@ -1,5 +1,5 @@
-//! Storage: mounted volumes via NSFileManager resource values (same numbers as
-//! Finder, including purgeable space), disk throughput from IOBlockStorageDriver.
+//! Storage: mounted volumes (statfs capacity plus purgeable space, as Stats and
+//! Finder count it), disk throughput from IOBlockStorageDriver.
 
 use crate::ffi;
 use objc2::rc::Retained;
@@ -24,6 +24,8 @@ pub struct DiskSnap {
     pub write_rate: f64,
     pub read_total: u64,
     pub write_total: u64,
+    /// NVMe SMART of the disk behind `/` (temperature, health).
+    pub smart: Option<crate::collect::smart::Smart>,
 }
 
 // Capacity comes from statfs (cheap, same numbers as `df`); the slower
@@ -90,15 +92,28 @@ fn capacity(path: &str) -> Option<(u64, u64)> {
         .then(|| (st.f_blocks * st.f_bsize as u64, st.f_bavail * st.f_bsize as u64))
 }
 
+/// Bytes the system can free on demand (caches, snapshots): Finder's "important
+/// usage" capacity minus what statfs reports. Stats adds the same figure
+/// (CSDiskSpaceGetRecoveryEstimate) to free space.
+fn purgeable(path: &str, available: u64) -> u64 {
+    let url = NSURL::fileURLWithPath(&NSString::from_str(path));
+    let key = NSString::from_str("NSURLVolumeAvailableCapacityForImportantUsageKey");
+    let Ok(vals) = url.resourceValuesForKeys_error(&NSArray::from_slice(&[&*key])) else { return 0 };
+    let important = vals.objectForKey(&key).and_then(|o| ffi::cast::<NSNumber>(&o).map(|n| n.longLongValue())).unwrap_or(0);
+    (important.max(0) as u64).saturating_sub(available)
+}
+
 pub struct VolumeCollector {
     mounts: Vec<String>,
     meta: Vec<(String, Volume)>,
     refreshed: Option<Instant>,
+    /// path -> (when, purgeable bytes); refreshed every 60 s like Stats.
+    purge: std::collections::HashMap<String, (Instant, u64)>,
 }
 
 impl VolumeCollector {
     pub fn new() -> Self {
-        VolumeCollector { mounts: vec![], meta: vec![], refreshed: None }
+        VolumeCollector { mounts: vec![], meta: vec![], refreshed: None, purge: Default::default() }
     }
 
     pub fn sample(&mut self) -> Vec<Volume> {
@@ -109,12 +124,25 @@ impl VolumeCollector {
             self.mounts = mounts;
             self.refreshed = Some(Instant::now());
         }
+        let purge = &mut self.purge;
         let mut out: Vec<Volume> = self
             .meta
             .iter()
             .filter_map(|(path, v)| {
                 let (total, available) = capacity(path)?;
-                (total > 0).then(|| Volume { total, available, ..v.clone() })
+                if total == 0 {
+                    return None;
+                }
+                let p = match purge.get(path) {
+                    Some((t, p)) if t.elapsed().as_secs() < 60 => *p,
+                    _ => {
+                        let p = purgeable(path, available);
+                        purge.insert(path.clone(), (Instant::now(), p));
+                        p
+                    }
+                };
+                let available = (available + p).min(total);
+                Some(Volume { total, available, ..v.clone() })
             })
             .collect();
         out.sort_by_key(|v| (!v.root, !v.internal, v.name.clone()));

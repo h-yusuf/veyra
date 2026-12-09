@@ -127,6 +127,45 @@ pub fn wedge(cx: f64, cy: f64, r: f64, from: f64, to: f64, color: &NSColor) {
     p.fill();
 }
 
+/// Stats `PieChartView` ring: segments (fractions of the whole) clockwise from
+/// the top, the rest of the circle in `rest`.
+pub fn ring(cx: f64, cy: f64, r: f64, width: f64, segs: &[(f64, Retained<NSColor>)], rest: &NSColor) {
+    let arc = |from: f64, to: f64, c: &NSColor| {
+        let p = NSBezierPath::bezierPath();
+        p.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle_clockwise(NSPoint::new(cx, cy), r, from, to, false);
+        p.setLineWidth(width);
+        c.setStroke();
+        p.stroke();
+    };
+    arc(-90.0, 270.0, rest);
+    let mut a = -90.0;
+    for (f, c) in segs {
+        let to = (a + 360.0 * f.clamp(0.0, 1.0)).min(270.0);
+        if to > a {
+            arc(a, to, c);
+        }
+        a = to;
+    }
+}
+
+/// Horizontal stacked bar: segments left to right over `rest`, rounded ends.
+pub fn seg_bar(r: NSRect, segs: &[(f64, Retained<NSColor>)], rest: &NSColor) {
+    use objc2_app_kit::NSGraphicsContext;
+    NSGraphicsContext::saveGraphicsState_class();
+    let radius = r.size.height / 2.0;
+    NSBezierPath::bezierPathWithRoundedRect_xRadius_yRadius(r, radius, radius).addClip();
+    rest.setFill();
+    NSBezierPath::fillRect(r);
+    let mut x = r.origin.x;
+    for (f, c) in segs {
+        let w = r.size.width * f.clamp(0.0, 1.0);
+        c.setFill();
+        NSBezierPath::fillRect(rect(x, r.origin.y, w, r.size.height));
+        x += w;
+    }
+    NSGraphicsContext::restoreGraphicsState_class();
+}
+
 /// Line chart of values in 0..1 filling `r`; newest sample at the right edge.
 /// `slots` fixes the horizontal resolution so the chart scrolls instead of stretching.
 pub fn chart(r: NSRect, values: &[f32], slots: usize, line: &NSColor, fill: Option<&NSColor>, width: f64) {

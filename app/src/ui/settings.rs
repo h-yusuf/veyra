@@ -102,6 +102,7 @@ pub const ROWS: &[Row] = &[
     Row { pane: 5, label: "", ctl: Ctl::Note("The active interface is detected automatically. macOS hides the Wi-Fi name unless Location access is granted. Internet check opens one TCP connection to 1.1.1.1 (no data sent) every 5 s, every second while the popover is open. Public IP asks ipinfo.io every 10 minutes. Per-app traffic uses macOS nettop only while the Network popover is open.") },
     Row { pane: 6, label: "", ctl: Ctl::Widgets(Module::Storage) },
     Row { pane: 6, label: "Update interval", ctl: Ctl::Choice("storage.interval", IV_SLOW) },
+    Row { pane: 6, label: "Top processes", ctl: Ctl::Choice("storage.top", TOP) },
     Row { pane: 7, label: "", ctl: Ctl::Widgets(Module::Battery) },
     Row { pane: 7, label: "Update interval", ctl: Ctl::Choice("battery.interval", IV_SLOW) },
     Row { pane: 8, label: "", ctl: Ctl::Widgets(Module::Sensors) },

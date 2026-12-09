@@ -29,8 +29,8 @@ fn after(secs: f64, f: impl Fn() + 'static) {
     unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(secs, false, &block) };
 }
 
-fn preview_modules(has_battery: bool) -> [Module; 4] {
-    [Module::Cpu, Module::Memory, Module::Network, if has_battery { Module::Battery } else { Module::Sensors }]
+fn preview_modules(has_battery: bool) -> [Module; 5] {
+    [Module::Cpu, Module::Memory, Module::Storage, Module::Network, if has_battery { Module::Battery } else { Module::Sensors }]
 }
 
 define_class!(

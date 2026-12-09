@@ -8,5 +8,6 @@ pub mod netextra;
 pub mod network;
 pub mod process;
 pub mod sensors;
+pub mod smart;
 pub mod smc;
 pub mod storage;

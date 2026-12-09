@@ -153,7 +153,7 @@ pub fn control_from(p: &Prefs, fast: bool) -> Control {
         intervals_ms,
         popover: None,
         settings_open: false,
-        top_n: p.get("cpu.top").max(p.get("memory.top")).max(0) as usize,
+        top_n: p.get("cpu.top").max(p.get("memory.top")).max(p.get("storage.top")).max(0) as usize,
         net_top: p.get("network.top").max(0) as usize,
         net_check: p.on("network.check"),
         public_ip: p.on("network.publicip"),

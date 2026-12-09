@@ -1,5 +1,5 @@
-//! Memory: host_statistics64 page counts, computed the way Activity Monitor
-//! presents them (App / Wired / Compressed / Cached files), plus pressure and swap.
+//! Memory: host_statistics64 page counts, computed the way Stats presents them
+//! (App / Wired / Compressed / Free), plus pressure and swap.
 
 use crate::ffi;
 
@@ -79,12 +79,15 @@ impl MemCollector {
         let kr = unsafe { ffi::host_statistics64(ffi::host(), 4, &mut vm as *mut _ as *mut i32, &mut cnt) };
         let mut s = MemSnap { total: self.total, ..Default::default() };
         if kr == 0 {
+            // Stats (Modules/RAM/readers.swift): used = active + inactive + speculative
+            // + wired + compressed - purgeable - external; app = used - wired - compressed.
             let pg = self.page;
-            s.app = (vm.internal_page_count as u64).saturating_sub(vm.purgeable_count as u64) * pg;
-            s.wired = vm.wire_count as u64 * pg;
-            s.compressed = vm.compressor_page_count as u64 * pg;
-            s.cached = (vm.external_page_count as u64 + vm.purgeable_count as u64) * pg;
-            s.used = s.app + s.wired + s.compressed;
+            let n = |c: u32| c as u64 * pg;
+            s.wired = n(vm.wire_count);
+            s.compressed = n(vm.compressor_page_count);
+            s.cached = n(vm.purgeable_count) + n(vm.external_page_count);
+            s.used = (n(vm.active_count) + n(vm.inactive_count) + n(vm.speculative_count) + s.wired + s.compressed).saturating_sub(s.cached);
+            s.app = s.used.saturating_sub(s.wired + s.compressed);
             s.free = self.total.saturating_sub(s.used);
         }
         s.pressure_level = ffi::sysctl_i32("kern.memorystatus_vm_pressure_level").unwrap_or(0);

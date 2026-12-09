@@ -288,7 +288,7 @@ impl Control {
             }
             Coll::Battery => hw.has_battery && self.shown(M::Battery),
             Coll::Bluetooth => self.shown(M::Bluetooth),
-            Coll::Processes => self.top_n > 0 && matches!(self.popover, Some(M::Cpu | M::Memory)),
+            Coll::Processes => self.top_n > 0 && matches!(self.popover, Some(M::Cpu | M::Memory | M::Storage)),
             Coll::Connectivity => self.net_check && self.shown(M::Network),
             Coll::Diagnostics => true,
         }
@@ -329,6 +329,8 @@ struct Collectors {
     probe: Probe,
     nettop: NetTop,
     self_cpu: Option<(Instant, f64)>,
+    smart: Option<crate::collect::smart::Smart>,
+    smart_at: Option<Instant>,
 }
 
 fn self_cpu_secs() -> f64 {
@@ -384,7 +386,14 @@ impl Collectors {
             }
             Coll::Volumes => {
                 let v = self.volumes.sample();
-                state().disk.volumes = v;
+                // SMART every 30 s, as Stats (Disk_updateSMARTInterval).
+                if self.smart_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(30)) {
+                    self.smart_at = Some(Instant::now());
+                    self.smart = crate::collect::smart::root_bsd().and_then(|b| crate::collect::smart::read(&b));
+                }
+                let mut st = state();
+                st.disk.volumes = v;
+                st.disk.smart = self.smart;
             }
             Coll::Sensors => {
                 // Unclassified sensors are only read while the Sensors panel is open.
@@ -472,6 +481,8 @@ fn run_loop(perf: Vec<bool>) {
         probe: Probe::new(),
         nettop: NetTop::new(),
         self_cpu: None,
+        smart: None,
+        smart_at: None,
     };
     let hw = state().hw.clone();
     let mut next = [Instant::now(); NCOLL];

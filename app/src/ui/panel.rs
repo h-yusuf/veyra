@@ -49,18 +49,6 @@ impl P {
         }
         self.y += 36.0;
     }
-    fn two_big(&mut self, a: (&str, &str, Retained<NSColor>), b: (&str, &str, Retained<NSColor>)) {
-        if self.draw {
-            let half = self.inner() / 2.0;
-            for (i, (label, value, color)) in [a, b].into_iter().enumerate() {
-                let x = PAD + i as f64 * half;
-                fill_round(rect(x, self.y + 5.0, 6.0, 6.0), 3.0, &color);
-                text(label, x + 10.0, self.y, &font(11.0, W::Regular), &draw::secondary());
-                text(value, x, self.y + 15.0, &mono(19.0, W::Semibold), &draw::label());
-            }
-        }
-        self.y += 44.0;
-    }
     fn chart(&mut self, series: &[(Vec<f32>, Retained<NSColor>)], slots: usize, h: f64) {
         if self.draw {
             let r = rect(PAD, self.y, self.inner(), h);
@@ -181,6 +169,109 @@ impl P {
             draw::text_center(title, mid, self.y, &f, &draw::tertiary());
         }
         self.y += 24.0;
+    }
+}
+
+impl P {
+    /// Centred popup title, as in Stats.
+    fn title(&mut self, t: &str) {
+        if self.draw {
+            draw::text_center(t, WIDTH / 2.0, self.y, &font(13.0, W::Semibold), &draw::label());
+        }
+        self.gap(34.0);
+    }
+    /// Stats popup dashboard: ring with the percentage inside on the left,
+    /// icon + value + caption rows on the right.
+    fn dashboard(&mut self, frac: f64, segs: &[(f64, Retained<NSColor>)], rest: &NSColor, rows: &[(&str, String, &str)]) {
+        let h = 112.0;
+        if self.draw {
+            let (cx, cy) = (PAD + 58.0, self.y + h / 2.0);
+            draw::ring(cx, cy, 46.0, 10.0, segs, rest);
+            draw::text_center(&format::pct(frac as f32), cx, cy - 12.0, &font(19.0, W::Medium), &draw::label());
+            let x = PAD + 142.0;
+            let step = h / rows.len().max(1) as f64;
+            for (i, (sym, value, caption)) in rows.iter().enumerate() {
+                let y = self.y + i as f64 * step + (step - 28.0) / 2.0;
+                draw::symbol(sym, rect(x, y + 6.0, 15.0, 15.0), &draw::secondary());
+                text(value, x + 25.0, y, &font(13.0, W::Semibold), &draw::label());
+                text(caption, x + 25.0, y + 16.0, &font(9.5, W::Regular), &draw::secondary());
+            }
+        }
+        self.y += h + 6.0;
+    }
+    /// Filled history chart (Stats "Usage history").
+    fn area(&mut self, values: &[f32], color: &NSColor, slots: usize, h: f64) {
+        if self.draw {
+            chart(rect(PAD, self.y, self.inner(), h), values, slots, color, Some(&color.colorWithAlphaComponent(0.75)), 1.0);
+        }
+        self.y += h + 6.0;
+    }
+    /// Stats popup row: "Title:" left, value right; optional colour square first.
+    fn row(&mut self, swatch: Option<&NSColor>, k: &str, v: &str, color: &NSColor) {
+        if self.draw {
+            let x = match swatch {
+                Some(c) => {
+                    fill_round(rect(PAD, self.y + 3.0, 11.0, 11.0), 2.5, c);
+                    PAD + 18.0
+                }
+                None => PAD,
+            };
+            text(&format!("{k}:"), x, self.y, &font(12.5, W::Regular), &draw::label());
+            text_right(v, self.right(), self.y, &font(12.5, W::Semibold), color);
+        }
+        self.y += 21.0;
+    }
+}
+
+/// Shorten `s` with "…" until it fits `max` points.
+fn fit(s: &str, f: &objc2_app_kit::NSFont, max: f64) -> String {
+    let mut name = s.to_string();
+    while text_width(&name, f) > max && name.chars().count() > 4 {
+        let mut base = name.trim_end_matches('…').to_string();
+        base.pop();
+        name = format!("{}…", base.trim_end());
+    }
+    name
+}
+
+/// Column header of a process table: text, or a colour square (read / write).
+enum Head<'a> {
+    Text(&'a str),
+    Swatch(Retained<NSColor>),
+}
+
+/// Stats "Top processes": app icon, name, value columns right-aligned (72 pt each).
+fn proc_table(pp: &mut P, heads: &[Head], rows: &[(&str, Option<&str>, Vec<String>)]) {
+    pp.csection("Top processes");
+    let right = pp.right();
+    let col = |i: usize| right - 72.0 * (heads.len() - 1 - i) as f64;
+    if pp.draw {
+        let f = font(11.0, W::Regular);
+        text("Process", PAD + 22.0, pp.y, &f, &draw::tertiary());
+        for (i, h) in heads.iter().enumerate() {
+            match h {
+                Head::Text(t) => text_right(t, col(i), pp.y, &f, &draw::tertiary()),
+                Head::Swatch(c) => fill_round(rect(col(i) - 11.0, pp.y + 2.0, 11.0, 11.0), 3.0, c),
+            }
+        }
+    }
+    pp.gap(20.0);
+    if rows.is_empty() {
+        pp.note("Measuring…");
+    }
+    let f = font(12.0, W::Regular);
+    let name_max = col(0) - 76.0 - PAD - 22.0;
+    for (name, path, vals) in rows {
+        if pp.draw {
+            if let Some(path) = path {
+                draw::image_in(&proc_icon(path), rect(PAD, pp.y, 15.0, 15.0));
+            }
+            text(&fit(name, &f, name_max), PAD + 22.0, pp.y, &f, &draw::label());
+            for (i, v) in vals.iter().enumerate() {
+                text_right(v, col(i), pp.y, &mono(11.5, W::Regular), &draw::label());
+            }
+        }
+        pp.gap(20.0);
     }
 }
 
@@ -443,58 +534,119 @@ fn content(pp: &mut P, m: Module, st: &State, p: &Prefs) {
             pp.kv_opt("Power", None);
         }
         Module::Memory => {
+            // Stats Modules/RAM/popup.swift: dashboard, usage history, details, top processes.
             let mm = &st.mem;
-            let f = if mm.total > 0 { mm.used as f32 / mm.total as f32 } else { 0.0 };
-            pp.header("Memory", &format!("{} unified memory", format::gb(mm.total)));
-            pp.big(&format::pct(f), Level::Normal, &format!("{} of {} used", format::gb(mm.used), format::gb(mm.total)));
+            let tot = mm.total.max(1) as f64;
+            let (app_c, wired_c, comp_c, free_c) =
+                (NSColor::systemBlueColor(), NSColor::systemOrangeColor(), NSColor::systemPinkColor(), NSColor::systemGrayColor());
+            let segs = [
+                (mm.app as f64 / tot, app_c.clone()),
+                (mm.wired as f64 / tot, wired_c.clone()),
+                (mm.compressed as f64 / tot, comp_c.clone()),
+            ];
+            pp.title("RAM");
+            pp.dashboard(
+                mm.used as f64 / tot,
+                &segs,
+                &free_c,
+                &[
+                    ("memorychip", format::mem_size(mm.used), "Usage"),
+                    ("waveform.path.ecg", format::pct(mm.pressure), "Memory pressure"),
+                    ("clock", format::mem_size(mm.swap_used), "SWAP"),
+                ],
+            );
+            pp.csection("Usage history");
+            pp.area(&st.h.mem.tail(slots(p)), &app_c, slots(p), 70.0);
+            pp.csection("Details");
+            pp.row(None, "Used", &format::mem_size(mm.used), &draw::label());
+            if pp.draw {
+                draw::seg_bar(rect(PAD, pp.y, pp.inner(), 10.0), &segs, &free_c.colorWithAlphaComponent(0.5));
+            }
+            pp.gap(18.0);
+            pp.row(Some(&app_c), "App", &format::mem_size(mm.app), &draw::label());
+            pp.row(Some(&wired_c), "Wired", &format::mem_size(mm.wired), &draw::label());
+            pp.row(Some(&comp_c), "Compressed", &format::mem_size(mm.compressed), &draw::label());
+            pp.row(Some(&free_c.colorWithAlphaComponent(0.5)), "Free", &format::mem_size(mm.free), &draw::label());
             let (lvl, name) = match mm.pressure_level {
                 4 => (Level::Critical, "Critical"),
                 2 => (Level::Elevated, "Warning"),
                 _ => (Level::Normal, "Normal"),
             };
-            pp.kv_color("Memory pressure", &format!("{name} · {}", format::pct(mm.pressure)), draw::level_color(lvl));
-            pp.bar(mm.pressure.max(0.02), lvl, 5.0);
-            pp.chart(&[(st.h.mem.tail(slots(p)), draw::label())], slots(p), 48.0);
-            pp.section("Breakdown");
-            pp.kv("App memory", &format::gb(mm.app));
-            pp.kv("Wired memory", &format::gb(mm.wired));
-            pp.kv("Compressed", &format::gb(mm.compressed));
-            pp.kv("Cached files", &format::gb(mm.cached));
-            pp.kv("Available", &format::gb(mm.free));
-            pp.kv("Swap used", &if mm.swap_total > 0 { format!("{} of {}", format::gb(mm.swap_used), format::gb(mm.swap_total)) } else { "0 GB".into() });
-            procs(pp, &st.procs.top_mem, true, p.get("memory.top") as usize);
+            pp.row(None, "Memory pressure", name, &draw::level_color(lvl));
+            let n = p.get("memory.top").max(0) as usize;
+            if n > 0 {
+                let rows: Vec<_> = st.procs.top_mem.iter().take(n).map(|x| (x.name.as_str(), x.path.as_deref(), vec![format::mem_size(x.mem)])).collect();
+                proc_table(pp, &[Head::Text("Usage")], &rows);
+            }
         }
         Module::Network => network(pp, st, p, bits),
         Module::Storage => {
+            // Stats Modules/Disk/popup.swift: dashboard, usage history, details, top processes.
             let d = &st.disk;
-            pp.header("Storage", &format!("{} volume{}", d.volumes.len(), if d.volumes.len() == 1 { "" } else { "s" }));
-            for v in &d.volumes {
-                let used = v.total.saturating_sub(v.available);
-                let f = used as f32 / v.total.max(1) as f32;
-                if pp.draw {
-                    text(&v.name, PAD, pp.y, &font(12.0, W::Medium), &draw::label());
-                    let kind = match (v.internal, v.removable) {
-                        (true, _) => "Internal",
-                        (false, true) => "External · removable",
-                        (false, false) => "External",
-                    };
-                    let tag = format!("{kind}{}", if v.format.is_empty() { String::new() } else { format!(" · {}", v.format) });
-                    text_right(&tag, pp.right(), pp.y + 1.0, &font(10.5, W::Regular), &draw::secondary());
+            pp.title("Disk");
+            let Some(v) = d.volumes.first() else {
+                pp.note("No volumes found.");
+                return;
+            };
+            let used = v.total.saturating_sub(v.available);
+            let frac = used as f64 / v.total.max(1) as f64;
+            pp.dashboard(
+                frac,
+                &[(frac, NSColor::systemBlueColor())],
+                &NSColor::systemGrayColor(),
+                &[
+                    ("circle", format::disk_size(v.available), "Free"),
+                    ("circle.fill", format::disk_size(used), "Used"),
+                    ("arrow.up", format::rate(d.write_rate, false), "Write"),
+                    ("arrow.down", format::rate(d.read_rate, false), "Read"),
+                ],
+            );
+            pp.csection("Usage history");
+            let n_slots = slots(p);
+            mirrored(pp, &st.h.disk_w.tail(n_slots), &st.h.disk_r.tail(n_slots), n_slots, false);
+            pp.csection("Details");
+            let na = |pp: &mut P, k: &str, v: Option<String>| match v {
+                Some(v) => pp.row(None, k, &v, &draw::label()),
+                None => pp.row(None, k, "Unavailable", &draw::tertiary()),
+            };
+            na(pp, "Total read", Some(format::mem_size(d.read_total)));
+            na(pp, "Total written", Some(format::mem_size(d.write_total)));
+            let temp = d.smart.map(|s| s.temperature as f64).or_else(|| st.sensors.avg(Group::Storage));
+            na(pp, "Temperature", temp.map(t));
+            na(pp, "Health", d.smart.map(|s| format!("{}%", s.life)));
+            if d.volumes.len() > 1 {
+                pp.csection("Disks");
+                for v in &d.volumes[1..] {
+                    let used = v.total.saturating_sub(v.available);
+                    let f = used as f32 / v.total.max(1) as f32;
+                    if pp.draw {
+                        text(&v.name, PAD, pp.y, &font(12.0, W::Medium), &draw::label());
+                        let kind = match (v.internal, v.removable) {
+                            (true, _) => "Internal",
+                            (false, true) => "External · removable",
+                            (false, false) => "External",
+                        };
+                        let tag = format!("{kind}{}", if v.format.is_empty() { String::new() } else { format!(" · {}", v.format) });
+                        text_right(&tag, pp.right(), pp.y + 1.0, &font(10.5, W::Regular), &draw::secondary());
+                    }
+                    pp.gap(18.0);
+                    pp.bar(f, usage_level(f), 6.0);
+                    pp.y -= 2.0;
+                    pp.note(&format!("{} free of {}", format::disk_size(v.available), format::disk_size(v.total)));
+                    pp.gap(4.0);
                 }
-                pp.gap(18.0);
-                pp.bar(f, usage_level(f), 6.0);
-                pp.y -= 2.0;
-                pp.note(&format!("{} available of {}", format::bytes(v.available), format::bytes(v.total)));
-                pp.gap(4.0);
             }
-            pp.section("Activity");
-            pp.two_big(("Read", &format::rate(d.read_rate, false), draw::down_color()), ("Write", &format::rate(d.write_rate, false), draw::up_color()));
-            let r = st.h.disk_r.tail(slots(p));
-            let w = st.h.disk_w.tail(slots(p));
-            let max = r.iter().chain(w.iter()).fold(65536.0f32, |a, b| a.max(*b));
-            pp.chart(&[(r.iter().map(|v| v / max).collect(), draw::down_color()), (w.iter().map(|v| v / max).collect(), draw::up_color())], slots(p), 44.0);
-            pp.kv_opt("SSD temperature", st.sensors.avg(Group::Storage).map(t));
-            pp.kv_opt("SSD health", None);
+            let n = p.get("storage.top").max(0) as usize;
+            if n > 0 {
+                let rows: Vec<_> = st
+                    .procs
+                    .top_disk
+                    .iter()
+                    .take(n)
+                    .map(|x| (x.name.as_str(), x.path.as_deref(), vec![format::rate(x.read, false), format::rate(x.write, false)]))
+                    .collect();
+                proc_table(pp, &[Head::Swatch(draw::down_color()), Head::Swatch(draw::up_color())], &rows);
+            }
         }
         Module::Battery => {
             let b = &st.bat;
