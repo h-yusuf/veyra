@@ -13,8 +13,8 @@ use objc2::rc::Retained;
 use objc2::runtime::Bool;
 use objc2::{define_class, msg_send, AnyThread, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
-    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSColor, NSCompositingOperation, NSCursor, NSEvent, NSEventMask, NSEventTrackingRunLoopMode,
-    NSEventType, NSImage, NSTrackingArea, NSTrackingAreaOptions, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
+    NSAppearance, NSAppearanceCustomization, NSAppearanceNameAqua, NSBezierPath, NSColor, NSCompositingOperation, NSCursor, NSEvent, NSEventMask, NSEventTrackingRunLoopMode,
+    NSEventType, NSGraphicsContext, NSImage, NSTrackingArea, NSWindow, NSTrackingAreaOptions, NSView, NSVisualEffectBlendingMode, NSVisualEffectMaterial,
     NSVisualEffectState, NSVisualEffectView,
 };
 use objc2_foundation::{NSInteger, NSPoint, NSRect, NSSize, NSString};
@@ -30,7 +30,7 @@ const H: f64 = TILE_H + MARGIN * 2.0;
 const MIN_W: f64 = 440.0;
 
 enum Slot {
-    Tile { w: Widget, rgb: Retained<NSImage>, gray: Retained<NSImage> },
+    Tile { w: Widget, rgb: Retained<NSImage> },
     Sep,
 }
 
@@ -75,6 +75,17 @@ fn draw_image(img: &NSImage, r: NSRect, alpha: f64) {
     unsafe { img.drawInRect_fromRect_operation_fraction_respectFlipped_hints(r, NSRect::ZERO, NSCompositingOperation::SourceOver, alpha, true, None) };
 }
 
+/// Grayscale what is already drawn in `r` (Stats' `grayscaleImage`): a gray fill
+/// with the Saturation blend keeps each pixel's luminosity and drops its colour.
+fn desaturate(r: NSRect) {
+    let Some(ctx) = NSGraphicsContext::currentContext() else { return };
+    ctx.saveGraphicsState();
+    ctx.setCompositingOperation(NSCompositingOperation::Saturation);
+    NSColor::grayColor().setFill();
+    NSBezierPath::fillRect(r);
+    ctx.restoreGraphicsState();
+}
+
 /// White tile, 2 pt radius, 1 px rgb(221,221,221) border.
 fn tile_box(r: NSRect) {
     fill_round(r, 2.0, &NSColor::whiteColor());
@@ -104,7 +115,7 @@ define_class!(
             for (i, (s, r)) in slots.iter().zip(&f).enumerate() {
                 match s {
                     Slot::Sep => fill_round(*r, 0.0, &NSColor::separatorColor().colorWithAlphaComponent(if dark { 0.35 } else { 0.15 })),
-                    Slot::Tile { rgb, gray, .. } => {
+                    Slot::Tile { rgb, .. } => {
                         tile_box(*r);
                         if drag.is_some_and(|(d, _)| d == i) {
                             continue; // Stats hides the picked-up tile's image; the copy floats above
@@ -113,7 +124,10 @@ define_class!(
                         match (i < sep, hover == Some(i)) {
                             (true, _) => draw_image(rgb, img_r, 1.0),
                             (false, true) => draw_image(rgb, img_r, 0.9),
-                            (false, false) => draw_image(gray, img_r, 0.8),
+                            (false, false) => {
+                                draw_image(rgb, img_r, 0.8);
+                                desaturate(img_r);
+                            }
                         }
                     }
                 }
@@ -146,6 +160,16 @@ define_class!(
                 _ => "",
             };
             NSString::from_str(name)
+        }
+
+        /// The view owns its own tooltip rects; drop them when it leaves the
+        /// window so the owner reference can't keep it alive.
+        #[unsafe(method(viewWillMoveToWindow:))]
+        fn will_move_to_window(&self, w: Option<&NSWindow>) {
+            if w.is_none() {
+                self.removeAllToolTips();
+            }
+            let _: () = unsafe { msg_send![super(self), viewWillMoveToWindow: w] };
         }
 
         #[unsafe(method(mouseMoved:))]
@@ -237,16 +261,23 @@ impl Strip {
                 Slot::Sep => None,
             })
             .collect();
-        let changed = {
+        let show = format!("{}.show", m.key());
+        let (changed, switched_on) = {
             let mut p = prefs::lock();
+            let before = p.on(&show);
             let changed = apply_order(m, &order, &mut p);
             if changed {
                 p.save();
             }
-            changed
+            (changed, !before && p.on(&show))
         };
         if changed {
             menubar::apply_prefs(self.mtm());
+        }
+        if switched_on {
+            // The pane's module switch and device list are stale now. Rebuilding
+            // the pane frees this strip, so it waits until this event is done.
+            super::settings::reload_pane_later();
         }
         self.load();
     }
@@ -259,7 +290,7 @@ impl Strip {
             // Tiles are white in both modes, so previews render against Aqua.
             let tile = |w: Widget| {
                 let g = preview(m, w, &st, &p);
-                Slot::Tile { w, rgb: glyph::bitmap(&g, true, &aqua), gray: glyph::bitmap(&g, false, &aqua) }
+                Slot::Tile { w, rgb: glyph::bitmap(&g, true, &aqua) }
             };
             let on = widgets::active(m, &p);
             let mut v: Vec<Slot> = on.iter().map(|&w| tile(w)).collect();
@@ -269,6 +300,7 @@ impl Strip {
         };
         let f = frames(&slots);
         *self.ivars().slots.borrow_mut() = slots;
+        self.ivars().hover.set(None);
         self.removeAllToolTips();
         let slots = self.ivars().slots.borrow();
         for (i, r) in f.iter().enumerate().filter(|(i, _)| matches!(slots[*i], Slot::Tile { .. })) {

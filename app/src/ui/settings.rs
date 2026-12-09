@@ -303,6 +303,11 @@ define_class!(
         fn quit_app(&self, _s: Option<&AnyObject>) {
             NSApplication::sharedApplication(self.mtm()).terminate(None);
         }
+
+        #[unsafe(method(reloadPane:))]
+        fn reload_pane(&self, _s: Option<&AnyObject>) {
+            self.show_pane(self.ivars().pane.get());
+        }
     }
 );
 
@@ -624,6 +629,16 @@ pub fn tick() {
             if let Some(l) = s.ivars().live.borrow().as_ref() {
                 l.setStringValue(&ns(&diag_text()));
             }
+        }
+    });
+}
+
+/// Rebuild the current pane on the next run loop pass (safe to call from a
+/// control's own event handler).
+pub fn reload_pane_later() {
+    SETTINGS.with(|s| {
+        if let Some(s) = s.borrow().as_ref() {
+            let _: () = unsafe { msg_send![&**s, performSelector: sel!(reloadPane:), withObject: std::ptr::null::<AnyObject>(), afterDelay: 0.0f64] };
         }
     });
 }
