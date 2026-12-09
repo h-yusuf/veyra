@@ -4,6 +4,7 @@
 use super::{glyph, panel, panel::PanelView};
 use crate::engine::{self, Control, Module, MODULES};
 use crate::prefs::{self, Prefs};
+use crate::widgets;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, ProtocolObject};
@@ -118,6 +119,8 @@ pub struct Ui {
     pub items: Vec<Retained<NSStatusItem>>,
     pub shown: [bool; 8],
     keys: Vec<String>,
+    /// Appearance name each item's image was last drawn for.
+    last_app: Vec<String>,
     pub popover: Retained<NSPopover>,
     pub panel: Retained<PanelView>,
     pub target: Retained<AppDelegate>,
@@ -141,7 +144,8 @@ pub fn control_from(p: &Prefs, fast: bool) -> Control {
     let mut show = [false; 8];
     let mut intervals_ms = [1000; 8];
     for m in MODULES {
-        show[m.index()] = p.on(&format!("{}.show", m.key()));
+        // No active widget → hidden, so it stops sampling too (the pref stays on).
+        show[m.index()] = p.on(&format!("{}.show", m.key())) && !widgets::active(m, p).is_empty();
         intervals_ms[m.index()] = p.get(&format!("{}.interval", m.key())).max(250) as u32;
     }
     Control {
@@ -149,7 +153,7 @@ pub fn control_from(p: &Prefs, fast: bool) -> Control {
         intervals_ms,
         popover: None,
         settings_open: false,
-        top_n: p.get("cpu.top").max(p.get("memory.top")).max(0) as usize,
+        top_n: p.get("cpu.top").max(p.get("memory.top")).max(p.get("storage.top")).max(0) as usize,
         net_top: p.get("network.top").max(0) as usize,
         net_check: p.on("network.check"),
         public_ip: p.on("network.publicip"),
@@ -193,6 +197,7 @@ fn setup(target: &AppDelegate) {
             items: items.into_iter().map(|i| i.unwrap()).collect(),
             shown: [false; 8],
             keys: vec![String::new(); 8],
+            last_app: vec![String::new(); 8],
             popover,
             panel,
             target,
@@ -226,23 +231,24 @@ fn observe_sleep() {
 /// Re-read preferences and apply them everywhere (engine, menu bar, timer).
 pub fn apply_prefs(mtm: MainThreadMarker) {
     let fast = FAST.with(|c| c.get());
-    let (ctl, dock) = {
+    let (ctl, dock, has_widgets) = {
         let p = prefs::lock();
-        (control_from(&p, fast), p.on("general.dock"))
+        // No active widget → hide the item, module stays enabled.
+        (control_from(&p, fast), p.on("general.dock"), MODULES.map(|m| !widgets::active(m, &p).is_empty()))
     };
+    let has_battery = engine::state().hw.has_battery;
     engine::update(|c| {
         let keep = (c.popover, c.settings_open, c.paused);
         *c = Control { popover: keep.0, settings_open: keep.1, paused: keep.2, gen: c.gen, ..ctl.clone() };
     });
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(if dock { NSApplicationActivationPolicy::Regular } else { NSApplicationActivationPolicy::Accessory });
-    let has_battery = engine::state().hw.has_battery;
     UI.with(|u| {
         let mut u = u.borrow_mut();
         let Some(u) = u.as_mut() else { return };
         for m in MODULES {
             let i = m.index();
-            let vis = ctl.show[i] && (m != Module::Battery || has_battery);
+            let vis = ctl.show[i] && has_widgets[i] && (m != Module::Battery || has_battery);
             if u.shown[i] != vis {
                 u.items[i].setVisible(vis);
                 u.shown[i] = vis;
@@ -286,30 +292,41 @@ pub fn refresh(force: bool) {
             if !u.shown[i] {
                 continue;
             }
-            if let (Some((scale, max_age)), false) = (adaptive, force) {
-                let (v, threshold) = glyph::significance(m, &st);
+            // Never gate an item that is hidden (data returned) or drawn for another appearance (light/dark flip).
+            let app = u.items[i].button(mtm).map(|b| b.effectiveAppearance().name().to_string()).unwrap_or_default();
+            let settled = u.items[i].isVisible() && app == u.last_app[i];
+            if let (Some((scale, max_age)), false, true) = (adaptive, force, settled) {
+                let (v, threshold) = glyph::significance(m, &st, &p);
                 let fresh = u.last_draw[i].elapsed() < max_age;
                 if fresh && (v - u.last_val[i]).abs() < threshold * scale {
                     continue;
                 }
             }
-            let Some(g) = glyph::build(m, &st, &p) else { continue };
-            let key = format!("{color}{g:?}");
+            // Active widgets can have nothing to draw (no data yet / any more):
+            // hide the item instead of leaving a stale image.
+            let g = glyph::build(m, &st, &p);
+            if u.items[i].isVisible() != g.is_some() {
+                u.items[i].setVisible(g.is_some());
+                u.keys[i].clear();
+            }
+            let (Some(g), Some(b)) = (g, u.items[i].button(mtm)) else { continue };
+            let appearance = b.effectiveAppearance();
+            // Appearance in the key: non-template images (colour mode, State dot) must re-render on light/dark flips.
+            let key = format!("{color}{}{g:?}", appearance.name());
             if key != u.keys[i] {
-                if let Some(b) = u.items[i].button(mtm) {
-                    // Pre-rendered bitmap: the menu bar's snapshots only composite pixels.
-                    let img = glyph::bitmap(&g, color, &b.effectiveAppearance());
-                    b.setImage(Some(&img));
-                    // Width changes relayout the whole menu bar: grow at once,
-                    // shrink only when noticeably narrower.
-                    let w = img.size().width + 6.0;
-                    let cur = u.items[i].length();
-                    if w > cur || w < cur - 6.0 {
-                        u.items[i].setLength(w);
-                    }
+                // Pre-rendered bitmap: the menu bar's snapshots only composite pixels.
+                let img = glyph::bitmap(&g, color, &appearance);
+                b.setImage(Some(&img));
+                // Width changes relayout the whole menu bar: grow at once,
+                // shrink only when noticeably narrower.
+                let w = img.size().width + 6.0;
+                let cur = u.items[i].length();
+                if w > cur || w < cur - 6.0 {
+                    u.items[i].setLength(w);
                 }
                 u.keys[i] = key;
-                u.last_val[i] = glyph::significance(m, &st).0;
+                u.last_app[i] = app;
+                u.last_val[i] = glyph::significance(m, &st, &p).0;
                 u.last_draw[i] = Instant::now();
                 if std::env::var_os("VEYRA_DIAG").is_some() {
                     eprintln!("repaint {}", m.key());

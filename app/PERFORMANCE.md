@@ -21,8 +21,26 @@ measured with `scripts/measure.sh` (load average 5–9 during the runs).
 | Defaults (CPU, Memory, Network, Battery), 1 s / 2 s / 30 s intervals | **Eco (default)** | **0.61 %** | **25 MB** | 33 |
 | All 7 menu bar modules | Eco | 0.98 % | 25 MB | 48 |
 | Defaults | Balanced | 1.44 % | 25 MB | 90 |
+| Defaults, widget system, single run in a heavy-load window (outlier, see A/B below) | Eco | 1.60 % | 25 MB | 97 |
 | Defaults | Live | 3.7 % | 25 MB | ~250 |
 | CPU item only | Eco | 0.28 % | 22 MB | 15 / 90 s |
+
+### Widget system A/B (pre-branch 63c7f29 vs feat/widget-system)
+
+`scripts/measure.sh <bin> default 120`, alternating base and branch on the same Mac:
+
+| Pair | Build | CPU avg | Footprint | Repaints |
+|---|---|---|---|---|
+| 1 | base | 1.23 % | 24 MB | 68 |
+| 1 | branch | 1.01 % | 24 MB | 58 |
+| 2 | base | 0.08 % (quiet window) | 24 MB | 9 |
+| 2 | branch | 0.98 % | 23 MB | 48 |
+| 3 | base | 0.88 % | 24 MB | 45 |
+| 3 | branch | 0.80 % | 24 MB | 43 |
+| 4 | base | 0.88 % | 24 MB | 45 |
+| 4 | branch | 0.85 % | 23 MB | 45 |
+
+Repaint count tracks system load (the CPU value drives the repaint threshold), so absolute numbers swing between windows; pairs run at comparable load (1, 3, 4) are within noise of each other, and pair 2's base ran in an unusually quiet window. No regression from the widget system.
 
 Each menu bar repaint costs about **17 ms** of CPU (cost = slope of CPU time
 against repaint count across runs; it did not change between template and

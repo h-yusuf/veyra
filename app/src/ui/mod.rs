@@ -5,4 +5,5 @@ pub mod glyph;
 pub mod icon;
 pub mod menubar;
 pub mod panel;
+pub mod picker;
 pub mod settings;

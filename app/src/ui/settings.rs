@@ -2,7 +2,7 @@
 //! and one pane per section built from a declarative row table.
 
 use super::menubar;
-use crate::engine::{self, COLLS};
+use crate::engine::{self, Module, COLLS};
 use crate::format;
 use crate::prefs;
 use objc2::rc::Retained;
@@ -12,7 +12,7 @@ use objc2_app_kit::{
     NSApplication, NSBackingStoreType, NSButton, NSColor, NSControlTextEditingDelegate, NSFont, NSImage, NSImageView,
     NSLayoutAttribute, NSPopUpButton, NSScrollView, NSSplitViewController, NSSplitViewItem, NSStackView, NSSwitch,
     NSTableCellView, NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle,
-    NSTextField, NSUserInterfaceLayoutOrientation, NSView, NSViewController, NSWindow, NSWindowDelegate,
+    NSTextField, NSUserInterfaceItemIdentification, NSUserInterfaceLayoutOrientation, NSView, NSViewController, NSWindow, NSWindowDelegate,
     NSWindowStyleMask,
 };
 use objc2_foundation::{NSBundle, NSError, NSIndexSet, NSInteger, NSNotification, NSObject, NSObjectProtocol, NSSize, NSString};
@@ -37,14 +37,20 @@ pub const PANES: [(&str, &str); 13] = [
     ("About", "info.circle"),
 ];
 const PERFORMANCE: usize = 11;
+const SENSORS: usize = 8;
+const BLUETOOTH: usize = 9;
 
 pub enum Ctl {
+    /// Stats-style widget strip (picker.rs).
+    Widgets(Module),
     Toggle(&'static str),
     Choice(&'static str, &'static [(&'static str, i32)]),
     LaunchAtLogin,
     Reset,
     Quit,
     Note(&'static str),
+    /// One checkbox per sensor / device for a string-list pref.
+    Pick(&'static str),
     FanNote,
     Diag,
     About,
@@ -60,9 +66,6 @@ const IV_FAST: &[(&str, i32)] = &[("0.5 s", 500), ("1 s", 1000), ("2 s", 2000), 
 const IV_SLOW: &[(&str, i32)] = &[("1 s", 1000), ("2 s", 2000), ("5 s", 5000), ("10 s", 10000), ("30 s", 30000), ("1 min", 60000)];
 const IV_VSLOW: &[(&str, i32)] = &[("10 s", 10000), ("30 s", 30000), ("1 min", 60000), ("2 min", 120000), ("5 min", 300000)];
 const TOP: &[(&str, i32)] = &[("Off", 0), ("3", 3), ("5", 5), ("8", 8)];
-const PCT: &[(&str, i32)] = &[("Percentage", 0), ("Line chart", 1), ("Chart + percentage", 2), ("Vertical bar", 3), ("Horizontal bar", 4)];
-const CPU_STYLE: &[(&str, i32)] =
-    &[("Percentage", 0), ("Line chart", 1), ("Chart + percentage", 2), ("Vertical bar", 3), ("Horizontal bar", 4), ("Per-core bars", 5)];
 
 pub const ROWS: &[Row] = &[
     Row { pane: 0, label: "Launch at login", ctl: Ctl::LaunchAtLogin },
@@ -79,38 +82,44 @@ pub const ROWS: &[Row] = &[
     Row { pane: 1, label: "Battery", ctl: Ctl::Toggle("battery.show") },
     Row { pane: 1, label: "Bluetooth", ctl: Ctl::Toggle("bluetooth.show") },
     Row { pane: 1, label: "", ctl: Ctl::Note("Hidden modules stop sampling. Hold ⌘ and drag items in the menu bar to reorder them.") },
-    Row { pane: 2, label: "Menu bar style", ctl: Ctl::Choice("cpu.style", CPU_STYLE) },
+    Row { pane: 2, label: "", ctl: Ctl::Widgets(Module::Cpu) },
+    Row { pane: 2, label: "Per-core bars", ctl: Ctl::Toggle("cpu.percore") },
     Row { pane: 2, label: "Update interval", ctl: Ctl::Choice("cpu.interval", IV_FAST) },
     Row { pane: 2, label: "Top processes", ctl: Ctl::Choice("cpu.top", TOP) },
     Row { pane: 2, label: "", ctl: Ctl::Note("Frequency is not exposed by public macOS interfaces on Apple Silicon and is shown as not available.") },
-    Row { pane: 3, label: "Menu bar style", ctl: Ctl::Choice("gpu.style", PCT) },
+    Row { pane: 3, label: "", ctl: Ctl::Widgets(Module::Gpu) },
     Row { pane: 3, label: "Update interval", ctl: Ctl::Choice("gpu.interval", IV_FAST) },
-    Row { pane: 4, label: "Menu bar style", ctl: Ctl::Choice("memory.style", PCT) },
+    Row { pane: 4, label: "", ctl: Ctl::Widgets(Module::Memory) },
     Row { pane: 4, label: "Value", ctl: Ctl::Choice("memory.value", &[("Used %", 0), ("Used GB", 1), ("Pressure %", 2)]) },
     Row { pane: 4, label: "Update interval", ctl: Ctl::Choice("memory.interval", IV_FAST) },
     Row { pane: 4, label: "Top processes", ctl: Ctl::Choice("memory.top", TOP) },
-    Row { pane: 5, label: "Menu bar style", ctl: Ctl::Choice("network.style", &[("Upload + download", 0), ("Line chart", 1), ("Download only", 2), ("Chart + speeds", 3)]) },
+    Row { pane: 5, label: "", ctl: Ctl::Widgets(Module::Network) },
     Row { pane: 5, label: "Units", ctl: Ctl::Choice("network.units", &[("Bytes (MB/s)", 0), ("Bits (Mb/s)", 1)]) },
     Row { pane: 5, label: "Update interval", ctl: Ctl::Choice("network.interval", IV_FAST) },
     Row { pane: 5, label: "Top processes", ctl: Ctl::Choice("network.top", TOP) },
     Row { pane: 5, label: "Internet check", ctl: Ctl::Toggle("network.check") },
     Row { pane: 5, label: "Show public IP", ctl: Ctl::Toggle("network.publicip") },
     Row { pane: 5, label: "", ctl: Ctl::Note("The active interface is detected automatically. macOS hides the Wi-Fi name unless Location access is granted. Internet check opens one TCP connection to 1.1.1.1 (no data sent) every 5 s, every second while the popover is open. Public IP asks ipinfo.io every 10 minutes. Per-app traffic uses macOS nettop only while the Network popover is open.") },
-    Row { pane: 6, label: "Menu bar style", ctl: Ctl::Choice("storage.style", &[("Percentage used", 0), ("Vertical bar", 1), ("Read / write speed", 2), ("Free space", 3)]) },
+    Row { pane: 6, label: "", ctl: Ctl::Widgets(Module::Storage) },
     Row { pane: 6, label: "Update interval", ctl: Ctl::Choice("storage.interval", IV_SLOW) },
-    Row { pane: 7, label: "Menu bar style", ctl: Ctl::Choice("battery.style", &[("Icon + percentage", 0), ("Icon", 1), ("Percentage", 2), ("Time + icon", 3)]) },
+    Row { pane: 6, label: "Top processes", ctl: Ctl::Choice("storage.top", TOP) },
+    Row { pane: 7, label: "", ctl: Ctl::Widgets(Module::Battery) },
     Row { pane: 7, label: "Update interval", ctl: Ctl::Choice("battery.interval", IV_SLOW) },
+    Row { pane: 8, label: "", ctl: Ctl::Widgets(Module::Sensors) },
     Row { pane: 8, label: "Menu bar shows", ctl: Ctl::Choice("sensors.source", &[("CPU average", 0), ("CPU hottest", 1), ("GPU", 2), ("Battery", 3), ("SSD", 4)]) },
     Row { pane: 8, label: "Temperature unit", ctl: Ctl::Choice("sensors.unit", &[("Celsius", 0), ("Fahrenheit", 1)]) },
     Row { pane: 8, label: "Update interval", ctl: Ctl::Choice("sensors.interval", IV_SLOW) },
     Row { pane: 8, label: "Show fans", ctl: Ctl::FanNote },
+    Row { pane: 8, label: "Stack widget", ctl: Ctl::Pick("sensors.list") },
     Row { pane: 8, label: "", ctl: Ctl::Note("Only sensors this Mac actually reports are listed. Nothing is estimated.") },
+    Row { pane: 9, label: "", ctl: Ctl::Widgets(Module::Bluetooth) },
     Row { pane: 9, label: "Enable Bluetooth module", ctl: Ctl::Toggle("bluetooth.show") },
     Row { pane: 9, label: "Update interval", ctl: Ctl::Choice("bluetooth.interval", IV_VSLOW) },
+    Row { pane: 9, label: "Stack widget", ctl: Ctl::Pick("bluetooth.list") },
     Row { pane: 9, label: "", ctl: Ctl::Note("Off by default to save energy. macOS asks for Bluetooth permission the first time.") },
     Row { pane: 10, label: "Colored usage levels", ctl: Ctl::Toggle("appearance.color") },
     Row { pane: 10, label: "Show labels", ctl: Ctl::Toggle("appearance.labels") },
-    Row { pane: 10, label: "", ctl: Ctl::Note("Monochrome icons adapt to light and dark menu bars automatically. Colour is used only for elevated and critical levels.") },
+    Row { pane: 10, label: "", ctl: Ctl::Note("Monochrome icons adapt to light and dark menu bars automatically. Colour mode tints elevated and critical levels, and the Pie, Tachometer and Network chart segments.") },
     Row { pane: 11, label: "History length", ctl: Ctl::Choice("perf.history", &[("60 samples", 60), ("120 samples", 120), ("300 samples", 300), ("600 samples", 600)]) },
     Row { pane: 11, label: "Menu bar refresh", ctl: Ctl::Choice("perf.adaptive", &[("Eco (lowest energy)", 2), ("Balanced", 1), ("Live (every sample)", 0)]) },
     Row { pane: 11, label: "", ctl: Ctl::Note("Sampling always runs at the chosen intervals and popovers always update live. Each menu bar repaint costs macOS about 17 ms of CPU, so Eco repaints only on large changes (at least every 15 s), Balanced on visible changes (at least every 5 s), Live on every change.") },
@@ -172,7 +181,7 @@ fn about_text() -> String {
     let st = engine::state();
     let hw = &st.hw;
     format!(
-        "Veyra {}\nA lightweight, native menu bar system monitor.\nNo telemetry, no accounts. Network use: optional internet check and opt-in public IP only.\n\n\
+        "Veyra {}\nA lightweight, native menu bar system monitor.\nNo telemetry, no accounts. Network use: optional internet check and opt-in public IP only.\nVeyra is a Rust clone of Stats (github.com/exelban/stats) by Serhiy Mytrovtsiy (MIT). Widget designs follow Stats.\n\n\
          Mac            {}\nModel          {}\nChip           {}\nCores          {} ({} performance, {} efficiency)\nMemory         {}\nmacOS          {}\nBattery        {}\nFans           {}",
         env!("CARGO_PKG_VERSION"),
         hw.marketing.clone().unwrap_or_else(|| "—".into()),
@@ -192,6 +201,8 @@ pub struct SetIvars {
     window: RefCell<Option<Retained<NSWindow>>>,
     detail: RefCell<Option<Retained<NSView>>>,
     pane: Cell<usize>,
+    /// (items, module on) the Sensors/Bluetooth list was built with.
+    pick_sig: Cell<(usize, bool)>,
     live: RefCell<Option<Retained<NSTextField>>>,
     table: RefCell<Option<Retained<NSTableView>>>,
 }
@@ -257,6 +268,23 @@ define_class!(
             }
         }
 
+        #[unsafe(method(pick:))]
+        fn pick(&self, b: &NSButton) {
+            let (Some(Row { ctl: Ctl::Pick(k), .. }), Some(id)) = (ROWS.get(b.tag() as usize), b.identifier()) else { return };
+            let id = id.to_string();
+            {
+                let mut p = prefs::lock();
+                let mut v = p.list(k);
+                v.retain(|x| *x != id);
+                if b.state() == 1 {
+                    v.push(id);
+                }
+                p.set_list(k, v);
+                p.save();
+            }
+            menubar::apply_prefs(self.mtm());
+        }
+
         #[unsafe(method(loginToggle:))]
         fn login_toggle(&self, s: &NSSwitch) {
             if let Err(e) = set_login(s.state() == 1) {
@@ -280,6 +308,11 @@ define_class!(
         fn quit_app(&self, _s: Option<&AnyObject>) {
             NSApplication::sharedApplication(self.mtm()).terminate(None);
         }
+
+        #[unsafe(method(reloadPane:))]
+        fn reload_pane(&self, _s: Option<&AnyObject>) {
+            self.show_pane(self.ivars().pane.get());
+        }
     }
 );
 
@@ -302,6 +335,7 @@ impl Settings {
             window: RefCell::new(None),
             detail: RefCell::new(None),
             pane: Cell::new(0),
+            pick_sig: Cell::new((0, true)),
             live: RefCell::new(None),
             table: RefCell::new(None),
         });
@@ -400,6 +434,14 @@ impl Settings {
         let mtm = self.mtm();
         let p = prefs::lock();
         let v: Retained<NSView> = match &row.ctl {
+            Ctl::Widgets(m) => {
+                drop(p);
+                super::picker::strip(*m, mtm)
+            }
+            Ctl::Pick(k) => {
+                drop(p);
+                return Some(self.pick_list(i, k));
+            }
             Ctl::Toggle(k) => {
                 let s = NSSwitch::new(mtm);
                 s.setState(p.on(k) as isize);
@@ -484,6 +526,45 @@ impl Settings {
         Some(v)
     }
 
+    /// Checkboxes for the sensors / devices the engine currently reports, in a
+    /// scroll view (Apple Silicon reports dozens of temperature sensors).
+    fn pick_list(&self, i: usize, key: &str) -> Retained<NSView> {
+        let mtm = self.mtm();
+        let (items, module_on) = pick_items(key);
+        self.ivars().pick_sig.set((items.len(), module_on));
+        if items.is_empty() {
+            let msg = if module_on { "Nothing reported yet." } else { "Turn the module on to list devices." };
+            let l = NSTextField::labelWithString(&ns(msg), mtm);
+            l.setTextColor(Some(&NSColor::secondaryLabelColor()));
+            return Retained::into_super(Retained::into_super(l));
+        }
+        let on = prefs::lock().list(key);
+        let stack = NSStackView::new(mtm);
+        stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+        stack.setAlignment(NSLayoutAttribute::Leading);
+        stack.setSpacing(4.0);
+        for (id, title) in items {
+            let b = unsafe { NSButton::checkboxWithTitle_target_action(&ns(&title), Some(self), Some(sel!(pick:)), mtm) };
+            b.setState(on.contains(&id) as isize);
+            b.setTag(i as isize);
+            b.setIdentifier(Some(&ns(&id)));
+            stack.addArrangedSubview(&b);
+        }
+        let size = stack.fittingSize();
+        stack.setFrameSize(size);
+        let scroll = NSScrollView::new(mtm);
+        scroll.setDocumentView(Some(&stack));
+        scroll.setDrawsBackground(false);
+        scroll.setHasVerticalScroller(true);
+        scroll.setAutohidesScrollers(true);
+        scroll.widthAnchor().constraintEqualToConstant(220.0).setActive(true);
+        let visible = size.height.min(150.0);
+        scroll.heightAnchor().constraintEqualToConstant(visible).setActive(true);
+        // The stack isn't flipped: start scrolled to the top.
+        scroll.contentView().scrollToPoint(objc2_foundation::NSPoint::new(0.0, size.height - visible));
+        Retained::into_super(scroll)
+    }
+
     fn show_pane(&self, idx: usize) {
         let mtm = self.mtm();
         self.ivars().pane.set(idx);
@@ -528,6 +609,17 @@ impl Settings {
     }
 }
 
+/// What the Sensors / Bluetooth lists show now, and whether their module is on
+/// (Bluetooth only samples when enabled).
+fn pick_items(key: &str) -> (Vec<(String, String)>, bool) {
+    let st = engine::state();
+    if key == "sensors.list" {
+        (st.sensors.temps.iter().map(|s| (s.key.clone(), format!("{} {}", s.group.title(), s.key))).collect(), true)
+    } else {
+        (st.bt.devices.iter().map(|d| (d.name.clone(), d.name.clone())).collect(), prefs::lock().on("bluetooth.show"))
+    }
+}
+
 pub fn open(mtm: MainThreadMarker) {
     let s = SETTINGS.with(|s| s.borrow_mut().get_or_insert_with(|| Settings::new(mtm)).clone());
     engine::update(|c| c.settings_open = true);
@@ -549,6 +641,26 @@ pub fn tick() {
             if let Some(l) = s.ivars().live.borrow().as_ref() {
                 l.setStringValue(&ns(&diag_text()));
             }
+        }
+        // The lists are built once: rebuild when the sensors/devices reported change.
+        let key = match s.ivars().pane.get() {
+            SENSORS => "sensors.list",
+            BLUETOOTH => "bluetooth.list",
+            _ => return,
+        };
+        let (items, on) = pick_items(key);
+        if visible && (items.len(), on) != s.ivars().pick_sig.get() {
+            reload_pane_later();
+        }
+    });
+}
+
+/// Rebuild the current pane on the next run loop pass (safe to call from a
+/// control's own event handler).
+pub fn reload_pane_later() {
+    SETTINGS.with(|s| {
+        if let Some(s) = s.borrow().as_ref() {
+            let _: () = unsafe { msg_send![&**s, performSelector: sel!(reloadPane:), withObject: std::ptr::null::<AnyObject>(), afterDelay: 0.0f64] };
         }
     });
 }

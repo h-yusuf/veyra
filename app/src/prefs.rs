@@ -12,48 +12,101 @@ pub const DEFAULTS: &[(&str, i32)] = &[
     ("appearance.color", 0),
     ("appearance.compact", 0),
     ("cpu.show", 1),
-    ("cpu.style", 0),
+    ("cpu.w.label", 0),
+    ("cpu.w.mini", 1),
+    ("cpu.w.line_chart", 0),
+    ("cpu.w.bar_chart", 0),
+    ("cpu.w.pie_chart", 0),
+    ("cpu.w.tachometer", 0),
+    ("cpu.w.icon", 0),
+    ("cpu.percore", 0),
     ("cpu.interval", 1000),
     ("cpu.top", 5),
     ("gpu.show", 0),
-    ("gpu.style", 0),
+    ("gpu.w.label", 0),
+    ("gpu.w.mini", 1),
+    ("gpu.w.line_chart", 0),
+    ("gpu.w.bar_chart", 0),
+    ("gpu.w.tachometer", 0),
+    ("gpu.w.icon", 0),
     ("gpu.interval", 2000),
     ("memory.show", 1),
-    ("memory.style", 0),
     ("memory.value", 0),
+    ("memory.w.label", 0),
+    ("memory.w.mini", 1),
+    ("memory.w.line_chart", 0),
+    ("memory.w.bar_chart", 0),
+    ("memory.w.pie_chart", 0),
+    ("memory.w.memory", 0),
+    ("memory.w.tachometer", 0),
+    ("memory.w.icon", 0),
     ("memory.interval", 2000),
-    ("memory.top", 5),
+    ("memory.top", 8),
     ("network.show", 1),
-    ("network.style", 0),
     ("network.units", 0),
+    ("network.w.label", 0),
+    ("network.w.speed", 1),
+    ("network.w.network_chart", 0),
+    ("network.w.state", 0),
+    ("network.w.icon", 0),
     ("network.interval", 1000),
     ("network.top", 8),
     ("network.check", 1),
     ("network.publicip", 0),
     ("storage.show", 0),
-    ("storage.style", 0),
+    ("storage.w.label", 0),
+    ("storage.w.mini", 1),
+    ("storage.w.bar_chart", 0),
+    ("storage.w.pie_chart", 0),
+    ("storage.w.memory", 0),
+    ("storage.w.speed", 0),
+    ("storage.w.network_chart", 0),
+    ("storage.w.icon", 0),
     ("storage.interval", 5000),
+    ("storage.top", 5),
     ("sensors.show", 0),
     ("sensors.source", 0),
     ("sensors.unit", 0),
     ("sensors.fans", 1),
+    ("sensors.w.label", 0),
+    ("sensors.w.mini", 1),
+    ("sensors.w.sensors", 2),
+    ("sensors.w.bar_chart", 0),
+    ("sensors.w.icon", 0),
     ("sensors.interval", 5000),
     ("battery.show", 1),
-    ("battery.style", 0),
+    ("battery.w.label", 0),
+    ("battery.w.mini", 0),
+    ("battery.w.bar_chart", 0),
+    ("battery.w.battery", 1),
+    ("battery.w.battery_details", 0),
+    ("battery.w.icon", 0),
     ("battery.interval", 30000),
     ("bluetooth.show", 0),
+    ("bluetooth.w.label", 0),
+    ("bluetooth.w.sensors", 1),
+    ("bluetooth.w.icon", 0),
     ("bluetooth.interval", 60000),
     ("perf.history", 120),
     ("perf.diag", 0),
     ("perf.adaptive", 2),
 ];
 
+/// String-list prefs (selected sensors / devices), stored joined by US (0x1f).
+pub const LISTS: &[&str] = &["sensors.list", "bluetooth.list"];
+const SEP: char = '\u{1f}';
+
 pub struct Prefs {
     map: BTreeMap<String, i32>,
+    lists: BTreeMap<String, Vec<String>>,
     path: Option<PathBuf>,
 }
 
 impl Prefs {
+    #[cfg(test)]
+    pub fn in_memory() -> Prefs {
+        Prefs { map: BTreeMap::new(), lists: BTreeMap::new(), path: None }
+    }
     pub fn get(&self, key: &str) -> i32 {
         self.map.get(key).copied().unwrap_or_else(|| default(key))
     }
@@ -65,6 +118,24 @@ impl Prefs {
     }
     pub fn reset(&mut self) {
         self.map.clear();
+        self.lists.clear();
+    }
+    pub fn list(&self, key: &str) -> Vec<String> {
+        self.lists.get(key).cloned().unwrap_or_default()
+    }
+    pub fn set_list(&mut self, key: &str, v: Vec<String>) {
+        debug_assert!(LISTS.contains(&key), "unknown list pref {key}");
+        self.lists.insert(key.to_string(), v);
+    }
+    pub fn parse_lists(text: &str) -> BTreeMap<String, Vec<String>> {
+        text.lines()
+            .filter_map(|l| {
+                let (k, v) = l.split_once('=')?;
+                let k = k.trim();
+                LISTS.contains(&k).then_some(())?;
+                Some((k.to_string(), v.split(SEP).map(String::from).collect()))
+            })
+            .collect()
     }
 
     pub fn parse(text: &str) -> BTreeMap<String, i32> {
@@ -80,7 +151,11 @@ impl Prefs {
     }
 
     pub fn serialize(&self) -> String {
-        DEFAULTS.iter().map(|(k, _)| format!("{}={}\n", k, self.get(k))).collect()
+        let mut s: String = DEFAULTS.iter().map(|(k, _)| format!("{}={}\n", k, self.get(k))).collect();
+        for (k, v) in self.lists.iter().filter(|(_, v)| !v.is_empty()) {
+            s += &format!("{}={}\n", k, v.join(&SEP.to_string()));
+        }
+        s
     }
 
     pub fn save(&self) {
@@ -98,7 +173,9 @@ impl Prefs {
 
     pub fn reload(&mut self) {
         if let Some(p) = &self.path {
-            self.map = std::fs::read_to_string(p).map(|t| Self::parse(&t)).unwrap_or_default();
+            let t = std::fs::read_to_string(p).unwrap_or_default();
+            self.map = Self::parse(&t);
+            self.lists = Self::parse_lists(&t);
         }
     }
 }
@@ -119,7 +196,7 @@ pub fn default_path() -> PathBuf {
 
 /// `path` = None keeps preferences in memory only (screenshot/self-test runs).
 pub fn init(path: Option<PathBuf>) {
-    let mut p = Prefs { map: BTreeMap::new(), path };
+    let mut p = Prefs { map: BTreeMap::new(), lists: BTreeMap::new(), path };
     p.reload();
     let _ = PREFS.set(Mutex::new(p));
 }
@@ -135,12 +212,12 @@ mod tests {
     fn roundtrip_and_defaults() {
         let dir = std::env::temp_dir().join(format!("veyra-test-{}", std::process::id()));
         let path = dir.join("settings.conf");
-        let mut p = Prefs { map: BTreeMap::new(), path: Some(path.clone()) };
+        let mut p = Prefs { map: BTreeMap::new(), lists: BTreeMap::new(), path: Some(path.clone()) };
         assert_eq!(p.get("cpu.interval"), 1000);
         p.set("cpu.interval", 3000);
         p.set("gpu.show", 1);
         p.save();
-        let mut q = Prefs { map: BTreeMap::new(), path: Some(path) };
+        let mut q = Prefs { map: BTreeMap::new(), lists: BTreeMap::new(), path: Some(path) };
         q.reload();
         assert_eq!(q.get("cpu.interval"), 3000);
         assert!(q.on("gpu.show"));
@@ -148,5 +225,32 @@ mod tests {
         assert_eq!(q.get("cpu.interval"), 1000);
         assert!(Prefs::parse("bogus=1\ncpu.top=x\ncpu.top=3").get("cpu.top") == Some(&3));
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn list_roundtrip() {
+        let mut p = Prefs::in_memory();
+        let v = vec!["Magic Mouse, Yusuf".to_string(), "a=b".to_string()];
+        p.set_list("bluetooth.list", v.clone());
+        let mut q = Prefs::in_memory();
+        q.lists = Prefs::parse_lists(&p.serialize());
+        assert_eq!(q.list("bluetooth.list"), v);
+    }
+
+    #[test]
+    fn reset_clears_lists_and_widgets() {
+        use crate::engine::Module;
+        use crate::widgets::{active, Widget};
+        let mut p = Prefs::in_memory();
+        p.set_list("sensors.list", vec!["Tp01".into()]);
+        p.set("cpu.w.line_chart", 2);
+        p.reset();
+        assert!(p.list("sensors.list").is_empty());
+        assert_eq!(active(Module::Cpu, &p), vec![Widget::Mini]);
+    }
+
+    #[test]
+    fn unknown_list_dropped() {
+        assert!(Prefs::parse_lists("foo.list=x\n").is_empty());
     }
 }

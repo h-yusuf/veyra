@@ -6,6 +6,7 @@ use super::menubar::{self, UI};
 use super::{glyph, panel, panel::PanelView};
 use crate::engine::{self, Module, MODULES};
 use crate::prefs::{self, Prefs};
+use crate::widgets::{self, Widget};
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -16,14 +17,20 @@ use std::path::PathBuf;
 use std::ptr::NonNull;
 
 const WAIT_SECS: f64 = 3.0;
+const BAR_H: f64 = 30.0;
+const ROW_H: f64 = 26.0;
+/// Height of the catalog band: one row per module, below the menu bar strip.
+fn band_h() -> f64 {
+    MODULES.len() as f64 * ROW_H
+}
 
 fn after(secs: f64, f: impl Fn() + 'static) {
     let block = RcBlock::new(move |_t: NonNull<NSTimer>| f());
     unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(secs, false, &block) };
 }
 
-fn preview_modules(has_battery: bool) -> [Module; 4] {
-    [Module::Cpu, Module::Memory, Module::Network, if has_battery { Module::Battery } else { Module::Sensors }]
+fn preview_modules(has_battery: bool) -> [Module; 5] {
+    [Module::Cpu, Module::Memory, Module::Storage, Module::Network, if has_battery { Module::Battery } else { Module::Sensors }]
 }
 
 define_class!(
@@ -61,6 +68,19 @@ define_class!(
                 x -= 14.0;
             }
             text("Veyra", 16.0, 7.0, &font(13.0, W::Semibold), &draw::label());
+            // One row per module: its whole widget catalog (None = nothing to show on this Mac).
+            for (i, m) in MODULES.iter().enumerate() {
+                let y = BAR_H + i as f64 * ROW_H + 2.0;
+                text(m.title(), 16.0, y + 4.0, &font(11.0, W::Semibold), &draw::label());
+                let mut x = 100.0;
+                for w in widgets::catalog(*m) {
+                    let Some(g) = glyph::widget(*m, *w, &st, &p) else { continue };
+                    let img = glyph::image(g, true);
+                    let iw = img.size().width;
+                    img.drawInRect(rect(x, y, iw, glyph::H));
+                    x += iw + 18.0;
+                }
+            }
             drop(st);
             drop(p);
             // Popover cards behind each panel.
@@ -82,12 +102,13 @@ fn compose(mtm: MainThreadMarker) -> (Retained<NSWindow>, Retained<NSView>) {
     let max_h = heights.iter().cloned().fold(0.0, f64::max);
     let gap = 16.0;
     let w = gap + mods.len() as f64 * (panel::WIDTH + gap);
-    let h = 30.0 + gap + max_h + gap;
+    let top = BAR_H + band_h();
+    let h = top + gap + max_h + gap;
     let view: Retained<Preview> = unsafe { msg_send![Preview::alloc(mtm), initWithFrame: rect(0.0, 0.0, w, h)] };
     for (i, m) in mods.iter().enumerate() {
         let pv = PanelView::new(mtm, &target as &AnyObject, false);
         pv.set_kind(*m);
-        pv.setFrame(rect(gap + i as f64 * (panel::WIDTH + gap), 30.0 + gap, panel::WIDTH, heights[i]));
+        pv.setFrame(rect(gap + i as f64 * (panel::WIDTH + gap), top + gap, panel::WIDTH, heights[i]));
         view.addSubview(&pv);
     }
     let win = unsafe {
@@ -215,6 +236,37 @@ pub fn self_test(mtm: MainThreadMarker, path: PathBuf) {
                     after_toggle,
                     parsed.len()
                 ),
+            });
+        }
+
+        // widgets: add / reorder / remove on CPU and watch the real menu bar item follow.
+        {
+            let width = || UI.with(|u| u.borrow().as_ref().and_then(|u| u.items[Module::Cpu.index()].button(mtm)).and_then(|b| b.image()).map(|i| i.size().width).unwrap_or(0.0));
+            let shown = || UI.with(|u| u.borrow().as_ref().map(|u| u.shown[Module::Cpu.index()]).unwrap_or(false));
+            let saved: Vec<(String, i32)> = widgets::catalog(Module::Cpu).iter().map(|w| (widgets::pref_key(Module::Cpu, *w), prefs::lock().get(&widgets::pref_key(Module::Cpu, *w)))).collect();
+            let w0 = width();
+            widgets::set_active(Module::Cpu, Widget::LineChart, true, &mut prefs::lock());
+            menubar::apply_prefs(mtm);
+            let w1 = width();
+            widgets::reorder(Module::Cpu, &[Widget::LineChart, Widget::Mini], &mut prefs::lock());
+            let parsed = Prefs::parse(&prefs::lock().serialize());
+            let mut order: Vec<(i32, Widget)> = widgets::catalog(Module::Cpu).iter().map(|w| (parsed.get(&widgets::pref_key(Module::Cpu, *w)).copied().unwrap_or(0), *w)).filter(|(n, _)| *n > 0).collect();
+            order.sort_by_key(|(n, _)| *n);
+            let order: Vec<Widget> = order.into_iter().map(|(_, w)| w).collect();
+            for w in widgets::catalog(Module::Cpu) {
+                widgets::set_active(Module::Cpu, *w, false, &mut prefs::lock());
+            }
+            menubar::apply_prefs(mtm);
+            let hidden = !shown();
+            for (k, v) in &saved {
+                prefs::lock().set(k, *v);
+            }
+            menubar::apply_prefs(mtm);
+            let restored = shown() && (width() - w0).abs() < 0.5;
+            steps.push(Step {
+                step: "widgets",
+                passed: w0 > 4.0 && w1 > w0 && order == [Widget::LineChart, Widget::Mini] && hidden && restored,
+                detail: format!("CPU item width {w0:.0} -> {w1:.0} after adding Line chart; order after reorder {order:?}; all widgets off hides item: {hidden}; restored: {restored}"),
             });
         }
 
