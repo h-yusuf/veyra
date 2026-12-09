@@ -12,6 +12,7 @@ mod ffi;
 mod format;
 mod history;
 mod prefs;
+mod widgets;
 mod ui;
 
 use objc2::runtime::ProtocolObject;

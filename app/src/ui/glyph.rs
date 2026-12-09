@@ -256,7 +256,7 @@ pub fn build(m: Module, st: &State, p: &Prefs) -> Option<Glyph> {
     let labels = p.on("appearance.labels");
     let lab = |s: &'static str| labels.then_some(s);
     // Temperature and Bluetooth have a single style.
-    let style = if matches!(m, Module::Sensors | Module::Bluetooth) { 0 } else { p.get(&format!("{}.style", m.key())) };
+    let style = 0; // temporary: Task 2+ replace with widget rendering
     let fahrenheit = p.get("sensors.unit") == 1;
     let bits = p.get("network.units") == 1;
     let percent_glyph = |label: &'static str, frac: f32, hist: Vec<f32>, value: String, lvl: Level, style: i32| -> Glyph {
