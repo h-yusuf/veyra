@@ -226,9 +226,11 @@ fn observe_sleep() {
 /// Re-read preferences and apply them everywhere (engine, menu bar, timer).
 pub fn apply_prefs(mtm: MainThreadMarker) {
     let fast = FAST.with(|c| c.get());
-    let (ctl, dock) = {
+    let (ctl, dock, has_glyph, has_battery) = {
         let p = prefs::lock();
-        (control_from(&p, fast), p.on("general.dock"))
+        let st = engine::state();
+        // No active widget with anything to draw → hide the item, module stays enabled.
+        (control_from(&p, fast), p.on("general.dock"), MODULES.map(|m| glyph::build(m, &st, &p).is_some()), st.hw.has_battery)
     };
     engine::update(|c| {
         let keep = (c.popover, c.settings_open, c.paused);
@@ -236,13 +238,12 @@ pub fn apply_prefs(mtm: MainThreadMarker) {
     });
     let app = NSApplication::sharedApplication(mtm);
     app.setActivationPolicy(if dock { NSApplicationActivationPolicy::Regular } else { NSApplicationActivationPolicy::Accessory });
-    let has_battery = engine::state().hw.has_battery;
     UI.with(|u| {
         let mut u = u.borrow_mut();
         let Some(u) = u.as_mut() else { return };
         for m in MODULES {
             let i = m.index();
-            let vis = ctl.show[i] && (m != Module::Battery || has_battery);
+            let vis = ctl.show[i] && has_glyph[i] && (m != Module::Battery || has_battery);
             if u.shown[i] != vis {
                 u.items[i].setVisible(vis);
                 u.shown[i] = vis;
@@ -287,7 +288,7 @@ pub fn refresh(force: bool) {
                 continue;
             }
             if let (Some((scale, max_age)), false) = (adaptive, force) {
-                let (v, threshold) = glyph::significance(m, &st);
+                let (v, threshold) = glyph::significance(m, &st, &p);
                 let fresh = u.last_draw[i].elapsed() < max_age;
                 if fresh && (v - u.last_val[i]).abs() < threshold * scale {
                     continue;
@@ -309,7 +310,7 @@ pub fn refresh(force: bool) {
                     }
                 }
                 u.keys[i] = key;
-                u.last_val[i] = glyph::significance(m, &st).0;
+                u.last_val[i] = glyph::significance(m, &st, &p).0;
                 u.last_draw[i] = Instant::now();
                 if std::env::var_os("VEYRA_DIAG").is_some() {
                     eprintln!("repaint {}", m.key());

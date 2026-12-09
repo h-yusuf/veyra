@@ -4,7 +4,7 @@
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
 use objc2_app_kit::{
-    NSBezierPath, NSColor, NSFont, NSFontAttributeName, NSFontWeightBold, NSFontWeightMedium, NSFontWeightRegular,
+    NSBezierPath, NSColor, NSFont, NSFontAttributeName, NSFontWeightBold, NSFontWeightLight, NSFontWeightMedium, NSFontWeightRegular,
     NSFontWeightSemibold, NSForegroundColorAttributeName, NSStringDrawing,
 };
 use objc2_foundation::{NSAttributedStringKey, NSCopying, NSDictionary, NSPoint, NSRect, NSSize, NSString};
@@ -38,6 +38,7 @@ pub fn temp_level(c: f64) -> Level {
 
 #[derive(Clone, Copy)]
 pub enum W {
+    Light,
     Regular,
     Medium,
     Semibold,
@@ -55,6 +56,7 @@ pub fn mono(size: f64, w: W) -> Retained<NSFont> {
 fn weight(w: W) -> f64 {
     unsafe {
         match w {
+            W::Light => NSFontWeightLight,
             W::Regular => NSFontWeightRegular,
             W::Medium => NSFontWeightMedium,
             W::Semibold => NSFontWeightSemibold,
@@ -209,4 +211,12 @@ pub fn symbol(name: &str, r: NSRect, color: &NSColor) {
     if let Some(img) = img.imageWithSymbolConfiguration(&cfg) {
         image_in(&img, r);
     }
+}
+
+/// Size of an SF Symbol rendered at `pt` points (None if the symbol is missing).
+pub fn symbol_size(name: &str, pt: f64) -> Option<NSSize> {
+    use objc2_app_kit::{NSImage, NSImageSymbolConfiguration};
+    let img = NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str(name), None)?;
+    let cfg = NSImageSymbolConfiguration::configurationWithPointSize_weight(pt, unsafe { NSFontWeightRegular });
+    img.imageWithSymbolConfiguration(&cfg).map(|i| i.size())
 }
