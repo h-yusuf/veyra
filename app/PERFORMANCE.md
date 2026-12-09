@@ -21,7 +21,7 @@ measured with `scripts/measure.sh` (load average 5–9 during the runs).
 | Defaults (CPU, Memory, Network, Battery), 1 s / 2 s / 30 s intervals | **Eco (default)** | **0.61 %** | **25 MB** | 33 |
 | All 7 menu bar modules | Eco | 0.98 % | 25 MB | 48 |
 | Defaults | Balanced | 1.44 % | 25 MB | 90 |
-| Defaults, widget system (feat/widget-system, Eco, 120 s, busy Mac) | Eco | 1.60 % | 25 MB | ~45/min (97 repaints in ~130 s: cpu 52, network 28, memory 14, battery 3) |
+| Defaults, widget system (feat/widget-system, Eco, 120 s, busy Mac) | Eco | 1.60 % | 25 MB | 97 (in ~130 s: cpu 52, network 28, memory 14, battery 3) |
 | Defaults | Live | 3.7 % | 25 MB | ~250 |
 | CPU item only | Eco | 0.28 % | 22 MB | 15 / 90 s |
 
