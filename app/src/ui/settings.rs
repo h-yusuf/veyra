@@ -178,7 +178,7 @@ fn about_text() -> String {
     let st = engine::state();
     let hw = &st.hw;
     format!(
-        "Veyra {}\nA lightweight, native menu bar system monitor.\nNo telemetry, no accounts. Network use: optional internet check and opt-in public IP only.\n\n\
+        "Veyra {}\nA lightweight, native menu bar system monitor.\nNo telemetry, no accounts. Network use: optional internet check and opt-in public IP only.\nVeyra is a Rust clone of Stats (github.com/exelban/stats) by Serhiy Mytrovtsiy (MIT). Widget designs follow Stats.\n\n\
          Mac            {}\nModel          {}\nChip           {}\nCores          {} ({} performance, {} efficiency)\nMemory         {}\nmacOS          {}\nBattery        {}\nFans           {}",
         env!("CARGO_PKG_VERSION"),
         hw.marketing.clone().unwrap_or_else(|| "—".into()),
