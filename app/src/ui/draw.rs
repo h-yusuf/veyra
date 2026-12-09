@@ -114,6 +114,19 @@ pub fn stroke_round(r: NSRect, radius: f64, width: f64, color: &NSColor) {
     p.stroke();
 }
 
+/// Filled pie slice. Degrees in flipped coordinates: -90 = top, increasing = clockwise on screen.
+pub fn wedge(cx: f64, cy: f64, r: f64, from: f64, to: f64, color: &NSColor) {
+    if to - from <= 0.0 {
+        return;
+    }
+    let p = NSBezierPath::bezierPath();
+    p.moveToPoint(NSPoint::new(cx, cy));
+    p.appendBezierPathWithArcWithCenter_radius_startAngle_endAngle_clockwise(NSPoint::new(cx, cy), r, from, to, false);
+    p.closePath();
+    color.setFill();
+    p.fill();
+}
+
 /// Line chart of values in 0..1 filling `r`; newest sample at the right edge.
 /// `slots` fixes the horizontal resolution so the chart scrolls instead of stretching.
 pub fn chart(r: NSRect, values: &[f32], slots: usize, line: &NSColor, fill: Option<&NSColor>, width: f64) {

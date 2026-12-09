@@ -12,8 +12,8 @@ use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::Bool;
 use objc2::AnyThread;
-use objc2_app_kit::{NSAppearance, NSBezierPath, NSColor, NSFont, NSImage};
-use objc2_foundation::{NSPoint, NSRect, NSSize};
+use objc2_app_kit::{NSAppearance, NSBezierPath, NSColor, NSFont, NSGradient, NSImage};
+use objc2_foundation::{NSCopying, NSPoint, NSRect, NSSize};
 
 pub const H: f64 = 22.0;
 const CHART_W: f64 = 34.0;
@@ -37,6 +37,18 @@ pub enum Glyph {
     /// SF Symbol name.
     Icon(&'static str),
     Row(Vec<Glyph>),
+    /// Stats PieChart: filled disc, clockwise from 12 o'clock.
+    Pie { frac: f32, level: Level },
+    /// Stats Tachometer: filled half disc, left to right over the top.
+    Tachometer { frac: f32, level: Level },
+    /// Stats Memory: "F:" free on top, "U:" used below.
+    Memory { top: String, bottom: String },
+    /// Stats NetworkChart: 0..1 per sample (scaled to the window max); tx above, rx below.
+    NetChart { rx: Vec<f32>, tx: Vec<f32> },
+    /// Stats Battery details. Default mode is percentage only; `time` adds Stats' second row.
+    BatteryDetails { pct: f64, time: Option<String> },
+    /// Stats Stack: (id, value), two rows per column.
+    Stack(Vec<(String, String)>),
 }
 
 pub struct Ink {
@@ -54,6 +66,10 @@ impl Ink {
     }
     fn dim(&self, a: f64) -> Retained<NSColor> {
         if self.color { NSColor::labelColor().colorWithAlphaComponent(a) } else { self.base.colorWithAlphaComponent(a) }
+    }
+    /// Unused part of Pie / Tachometer: Stats' lightGray at 50 %.
+    fn track(&self) -> Retained<NSColor> {
+        if self.color { NSColor::lightGrayColor().colorWithAlphaComponent(0.5) } else { self.dim(0.3) }
     }
 }
 
@@ -86,6 +102,33 @@ fn mini_fonts(label: &str) -> (Retained<NSFont>, Retained<NSFont>) {
 }
 
 const ICON_PT: f64 = 14.0;
+/// Stats widget frame: 22 pt minus 2 pt margins top and bottom.
+const FRAME_H: f64 = H - 4.0;
+/// Pie / Tachometer: square of the frame height.
+const DISC: f64 = FRAME_H;
+/// Stats Memory: 8 pt "F:"/"U:" column, then a 50 pt right-aligned value column.
+const MEM_LETTER: f64 = 8.0;
+const MEM_W: f64 = 50.0;
+/// Stats NetworkChart at its default 60-sample history: 30 pt wide.
+const NET_W: f64 = 30.0;
+const NET_SLOTS: usize = 60;
+
+/// Stats Stack column: two 10 pt light rows (min 20 pt), or one 13 pt value when alone; +2 pt.
+fn stack_col_w(c: &[(String, String)]) -> f64 {
+    match c {
+        [(_, a), (_, b)] => {
+            let f = draw::font(10.0, W::Light);
+            text_width(a, &f).max(text_width(b, &f)).max(20.0).ceil() + 2.0
+        }
+        [(_, a)] => text_width(a, &draw::font(13.0, W::Regular)).ceil() + 2.0,
+        _ => 0.0,
+    }
+}
+
+/// Right-align `s` against `right` with its baseline at `baseline`.
+fn text_baseline_right(s: &str, right: f64, baseline: f64, font: &NSFont, color: &NSColor) {
+    text_baseline(s, right - text_width(s, font), baseline, font, color);
+}
 
 impl Glyph {
     pub fn width(&self) -> f64 {
@@ -107,6 +150,20 @@ impl Glyph {
             Glyph::Label(s) => vlabel_width(Some(s)),
             Glyph::Icon(name) => draw::symbol_size(name, ICON_PT).map_or(16.0, |s| s.width.ceil()),
             Glyph::Row(v) => v.iter().map(|g| g.width()).sum::<f64>() + SPACING * (v.len().saturating_sub(1)) as f64,
+            Glyph::Pie { .. } | Glyph::Tachometer { .. } => DISC,
+            Glyph::Memory { .. } => MEM_LETTER + 2.0 * SPACING + MEM_W,
+            Glyph::NetChart { .. } => NET_W,
+            Glyph::BatteryDetails { pct, time } => match time {
+                None => text_width(&format!("{pct:.0}%"), &draw::font(12.0, W::Regular)).ceil(),
+                Some(t) => {
+                    let f = draw::font(9.0, W::Regular);
+                    text_width(&format!("{pct:.0}%"), &f).max(text_width(t, &f)).ceil()
+                }
+            },
+            Glyph::Stack(v) => {
+                let gap = if v.len() > 2 { SPACING } else { 0.0 };
+                2.0 * SPACING + v.chunks(2).map(|c| stack_col_w(c) + gap).sum::<f64>()
+            }
         }
     }
 
@@ -218,6 +275,93 @@ impl Glyph {
             Glyph::Icon(name) => {
                 let s = draw::symbol_size(name, ICON_PT).unwrap_or(NSSize::new(16.0, 16.0));
                 draw::symbol(name, rect(x, (H - s.height) / 2.0, self.width(), s.height), &ink.dim(1.0));
+            }
+            // Stats ChartViews: an 18 pt square 2 pt down; the unused part is lightGray at 50 %.
+            Glyph::Pie { frac, level } => {
+                let (cx, cy, r) = (x + DISC / 2.0, H / 2.0, DISC / 2.0);
+                draw::wedge(cx, cy, r, -90.0, 270.0, &ink.track());
+                draw::wedge(cx, cy, r, -90.0, -90.0 + 360.0 * frac.clamp(0.0, 1.0) as f64, &ink.fill(*level));
+            }
+            Glyph::Tachometer { frac, level } => {
+                // Stats shifts the centre 4 pt below the frame's middle.
+                let (cx, cy, r) = (x + DISC / 2.0, H / 2.0 + 4.0, DISC / 2.0);
+                draw::wedge(cx, cy, r, 180.0, 360.0, &ink.track());
+                draw::wedge(cx, cy, r, 180.0, 180.0 + 180.0 * frac.clamp(0.0, 1.0) as f64, &ink.fill(*level));
+            }
+            Glyph::Memory { top, bottom } => {
+                // Stats rows: baselines 10 and 1 pt up in the 18 pt frame; 9 pt light, right-aligned.
+                let f = draw::font(9.0, W::Light);
+                let c = ink.dim(1.0);
+                let right = x + MEM_LETTER + 2.0 * SPACING + MEM_W;
+                for (letter, value, baseline) in [("F:", top, H - 2.0 - 10.0), ("U:", bottom, H - 2.0 - 1.0)] {
+                    text_baseline_right(letter, x + MEM_LETTER, baseline, &f, &c);
+                    text_baseline_right(value, right, baseline, &f, &c);
+                }
+            }
+            Glyph::NetChart { rx, tx } => {
+                // Stats geometry at 2x: 0.5 pt hairline, 0.5 pt per sample, zero line mid-frame,
+                // upload up in red, download down in blue, gradient fill 50 % -> 100 % outwards.
+                let (zero, half) = (H / 2.0, (FRAME_H - 0.5) / 2.0);
+                let x_of = |i: usize| x + 0.25 + i as f64 * 0.5;
+                for (vals, sign) in [(tx, -1.0), (rx, 1.0)] {
+                    let color = match (ink.color, sign < 0.0) {
+                        (true, true) => draw::up_color(),
+                        (true, false) => draw::down_color(),
+                        _ => ink.dim(1.0),
+                    };
+                    let (pad, skip) = (NET_SLOTS.saturating_sub(vals.len()), vals.len().saturating_sub(NET_SLOTS));
+                    let line = NSBezierPath::bezierPath();
+                    for i in 0..NET_SLOTS {
+                        let v = if i < pad { 0.0 } else { vals[skip + i - pad].clamp(0.0, 1.0) as f64 };
+                        let pt = NSPoint::new(x_of(i), zero + sign * v * half);
+                        if i == 0 { line.moveToPoint(pt) } else { line.lineToPoint(pt) }
+                    }
+                    color.setStroke();
+                    line.setLineWidth(0.5);
+                    line.stroke();
+                    let area = line.copy();
+                    area.lineToPoint(NSPoint::new(x_of(NET_SLOTS - 1), zero));
+                    area.lineToPoint(NSPoint::new(x_of(0), zero));
+                    area.closePath();
+                    // Angle 90 runs top -> bottom in this flipped context.
+                    let (near, far) = (color.colorWithAlphaComponent(0.5), color);
+                    let (a, b) = if sign < 0.0 { (&far, &near) } else { (&near, &far) };
+                    if let Some(g) = NSGradient::initWithStartingColor_endingColor(NSGradient::alloc(), a, b) {
+                        g.drawInBezierPath_angle(&area, 90.0);
+                    }
+                }
+            }
+            Glyph::BatteryDetails { pct, time } => {
+                let c = ink.dim(1.0);
+                let p = format!("{pct:.0}%");
+                match time {
+                    // Stats one row: 12 pt, baseline centred for a 12 pt line.
+                    None => text_baseline(&p, x, H - 2.0 - (H - 12.0) / 2.0, &draw::font(12.0, W::Regular), &c),
+                    Some(t) => {
+                        let f = draw::font(9.0, W::Regular);
+                        let w = self.width();
+                        text_baseline(&p, x + (w - text_width(&p, &f)) / 2.0, H - 2.0 - 10.0, &f, &c);
+                        text_baseline(t, x + (w - text_width(t, &f)) / 2.0, H - 2.0 - 1.0, &f, &c);
+                    }
+                }
+            }
+            Glyph::Stack(v) => {
+                // Stats Stack, auto mode, left aligned: 2 pt in, columns of two rows, 2 pt out.
+                let c = ink.dim(1.0);
+                let gap = if v.len() > 2 { SPACING } else { 0.0 };
+                let mut cx = x + SPACING;
+                for col in v.chunks(2) {
+                    match col {
+                        [(_, a), (_, b)] => {
+                            let f = draw::font(10.0, W::Light);
+                            text_baseline(a, cx, H - 2.0 - 10.0, &f, &c);
+                            text_baseline(b, cx, H - 2.0 - 1.0, &f, &c);
+                        }
+                        [(_, a)] => text_baseline(a, cx, H - 2.0 - (H - 13.0) / 2.0, &draw::font(13.0, W::Regular), &c),
+                        _ => {}
+                    }
+                    cx += stack_col_w(col) + gap;
+                }
             }
             Glyph::Row(v) => {
                 let mut cx = x;
@@ -334,6 +478,23 @@ fn sensor(st: &State, p: &Prefs) -> (&'static str, Option<f64>) {
     }
 }
 
+fn root_volume(st: &State) -> Option<&crate::collect::storage::Volume> {
+    st.disk.volumes.iter().find(|v| v.root).or(st.disk.volumes.first())
+}
+
+/// Stack (id, value) pairs for the ids in `<module>.list`, in list order.
+/// Ids that no longer exist (sensor gone, device unpaired or without battery) are skipped.
+fn stack(m: Module, st: &State, p: &Prefs) -> Vec<(String, String)> {
+    let f = p.get("sensors.unit") == 1;
+    let value = |id: &str| match m {
+        Module::Sensors => st.sensors.temps.iter().find(|s| s.key == id).map(|s| format::temp_short(s.value, f)),
+        Module::Bluetooth => st.bt.devices.iter().find(|d| d.name == id).and_then(|d| d.battery).map(|b| format!("{b}%")),
+        _ => None,
+    };
+    let key = if m == Module::Sensors { "sensors.list" } else { "bluetooth.list" };
+    p.list(key).into_iter().filter_map(|id| value(&id).map(|v| (id, v))).collect()
+}
+
 /// A module's main fraction (0..1) and level. None = no data / not applicable.
 fn usage(m: Module, st: &State, p: &Prefs) -> Option<(f32, Level)> {
     match m {
@@ -350,7 +511,7 @@ fn usage(m: Module, st: &State, p: &Prefs) -> Option<(f32, Level)> {
             Some((f, lvl))
         }
         Module::Storage => {
-            let v = st.disk.volumes.iter().find(|v| v.root).or(st.disk.volumes.first())?;
+            let v = root_volume(st)?;
             let f = 1.0 - v.available as f32 / v.total.max(1) as f32;
             Some((f, usage_level(f)))
         }
@@ -433,9 +594,52 @@ pub fn widget(m: Module, w: Widget, st: &State, p: &Prefs) -> Option<Glyph> {
             let (_, level) = usage(m, st, p)?;
             Glyph::Battery { pct: st.bat.percent, charging: st.bat.charging, level }
         }
-        // Task 4: PieChart, Tachometer, Memory, NetworkChart, BatteryDetails, Sensors (Stack).
+        Widget::PieChart => {
+            let (frac, level) = usage(m, st, p)?;
+            Glyph::Pie { frac, level }
+        }
+        Widget::Tachometer => {
+            let (frac, level) = usage(m, st, p)?;
+            Glyph::Tachometer { frac, level }
+        }
+        Widget::Memory => {
+            let (free, used) = match m {
+                Module::Memory if st.mem.total > 0 => (format::gb(st.mem.free), format::gb(st.mem.used)),
+                Module::Storage => {
+                    let v = root_volume(st)?;
+                    (format::bytes(v.available), format::bytes(v.total.saturating_sub(v.available)))
+                }
+                _ => return None,
+            };
+            Glyph::Memory { top: free, bottom: used }
+        }
+        Widget::NetworkChart => {
+            let (rx, tx) = match m {
+                Module::Network => (&st.h.net_rx, &st.h.net_tx),
+                Module::Storage => (&st.h.disk_r, &st.h.disk_w),
+                _ => return None,
+            };
+            Glyph::NetChart { rx: scaled(rx.tail(NET_SLOTS)), tx: scaled(tx.tail(NET_SLOTS)) }
+        }
+        Widget::BatteryDetails if m == Module::Battery && st.hw.has_battery => Glyph::BatteryDetails { pct: st.bat.percent, time: None },
+        Widget::Sensors => {
+            let v = stack(m, st, p);
+            if v.is_empty() {
+                return None;
+            }
+            Glyph::Stack(v)
+        }
         _ => return None,
     })
+}
+
+/// Stats NetworkChart linear scale: each sample over the window's max (0 max = flat).
+fn scaled(mut v: Vec<f32>) -> Vec<f32> {
+    let max = v.iter().cloned().fold(0.0, f32::max);
+    if max > 0.0 {
+        v.iter_mut().for_each(|x| *x /= max);
+    }
+    v
 }
 
 /// The module's active widgets, in menu bar order, as one row.
@@ -478,6 +682,58 @@ mod tests {
         assert!(matches!(widget(Module::Network, Widget::State, &st, &p), Some(Glyph::Dot { online: false })));
         p.set("network.check", 0);
         assert!(matches!(widget(Module::Network, Widget::State, &st, &p), Some(Glyph::Dot { online: true })));
+    }
+
+    /// A State with every module's metrics present.
+    fn populated() -> State {
+        use crate::collect::{bluetooth::BtDevice, sensors::{Group, Sensor}, storage::Volume};
+        let mut st = State::default();
+        st.cpu.total = 0.3;
+        st.gpu.available = true;
+        st.gpu.util = 0.5;
+        st.mem.total = 16 << 30;
+        st.mem.used = 9 << 30;
+        st.mem.free = 7 << 30;
+        st.disk.volumes = vec![Volume { total: 500_000_000_000, available: 200_000_000_000, root: true, ..Default::default() }];
+        st.hw.has_battery = true;
+        st.bat.percent = 72.0;
+        st.sensors.temps = vec![Sensor { key: "Tp01".into(), group: Group::Cpu, value: 48.0 }];
+        st.bt.devices = vec![BtDevice { name: "Mouse".into(), connected: true, battery: Some(80) }];
+        st.h.net_rx = crate::history::Ring::new(120);
+        st.h.net_tx = crate::history::Ring::new(120);
+        for i in 0..10 {
+            st.h.net_rx.push(i as f32 * 1000.0);
+            st.h.net_tx.push(500.0);
+        }
+        st
+    }
+
+    #[test]
+    fn stack_skips_missing_ids() {
+        let mut p = Prefs::in_memory();
+        p.set_list("sensors.list", vec!["Tp01".into(), "GONE".into()]);
+        let Some(Glyph::Stack(v)) = widget(Module::Sensors, Widget::Sensors, &populated(), &p) else { panic!("not a stack") };
+        assert_eq!(v, [("Tp01".to_string(), "48°".to_string())]);
+    }
+
+    #[test]
+    fn stack_empty_is_none() {
+        let p = Prefs::in_memory();
+        assert!(widget(Module::Bluetooth, Widget::Sensors, &populated(), &p).is_none());
+    }
+
+    #[test]
+    fn every_catalog_widget_renders() {
+        let mut p = Prefs::in_memory();
+        p.set_list("sensors.list", vec!["Tp01".into()]);
+        p.set_list("bluetooth.list", vec!["Mouse".into()]);
+        let st = populated();
+        for m in crate::engine::MODULES {
+            for &w in widgets::catalog(m) {
+                let g = widget(m, w, &st, &p).unwrap_or_else(|| panic!("{m:?} {w:?} is None"));
+                assert!(g.width() > 0.0, "{m:?} {w:?} zero width");
+            }
+        }
     }
 
     #[test]

@@ -119,7 +119,6 @@ impl Prefs {
         self.map.clear();
         self.lists.clear();
     }
-    #[allow(dead_code)] // used from Task 3+
     pub fn list(&self, key: &str) -> Vec<String> {
         self.lists.get(key).cloned().unwrap_or_default()
     }
