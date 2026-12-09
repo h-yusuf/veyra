@@ -37,10 +37,10 @@ pub enum Glyph {
     /// SF Symbol name.
     Icon(&'static str),
     Row(Vec<Glyph>),
-    /// Stats PieChart: filled disc, clockwise from 12 o'clock.
-    Pie { frac: f32, level: Level },
-    /// Stats Tachometer: filled half disc, left to right over the top.
-    Tachometer { frac: f32, level: Level },
+    /// Stats PieChart: filled disc, segments clockwise from 12 o'clock.
+    Pie(Vec<(f32, Seg)>),
+    /// Stats Tachometer: filled half disc, segments left to right over the top.
+    Tachometer(Vec<(f32, Seg)>),
     /// Stats Memory: "F:" free on top, "U:" used below.
     Memory { top: String, bottom: String },
     /// Stats NetworkChart: 0..1 per sample (scaled to the window max); tx above, rx below.
@@ -49,6 +49,26 @@ pub enum Glyph {
     BatteryDetails { pct: f64, time: Option<String> },
     /// Stats Stack: (id, value), two rows per column.
     Stack(Vec<(String, String)>),
+}
+
+/// Pie / Tachometer segment colour (Stats module defaults).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Seg {
+    Red,
+    Blue,
+    Orange,
+    Pink,
+}
+
+impl Seg {
+    fn color(self) -> Retained<NSColor> {
+        match self {
+            Seg::Red => NSColor::systemRedColor(),
+            Seg::Blue => NSColor::systemBlueColor(),
+            Seg::Orange => NSColor::systemOrangeColor(),
+            Seg::Pink => NSColor::systemPinkColor(),
+        }
+    }
 }
 
 pub struct Ink {
@@ -66,6 +86,10 @@ impl Ink {
     }
     fn dim(&self, a: f64) -> Retained<NSColor> {
         if self.color { NSColor::labelColor().colorWithAlphaComponent(a) } else { self.base.colorWithAlphaComponent(a) }
+    }
+    /// The i-th Pie / Tachometer segment: Stats colour, or base ink at graded alpha.
+    fn seg(&self, i: usize, s: Seg) -> Retained<NSColor> {
+        if self.color { s.color() } else { self.base.colorWithAlphaComponent([1.0, 0.6, 0.35][i.min(2)]) }
     }
     /// Unused part of Pie / Tachometer: Stats' lightGray at 50 %.
     fn track(&self) -> Retained<NSColor> {
@@ -125,6 +149,19 @@ fn stack_col_w(c: &[(String, String)]) -> f64 {
     }
 }
 
+/// Pie / Tachometer: track over `sweep` degrees from `start`, then each segment in order
+/// (total capped at 100 %).
+fn draw_segments(segs: &[(f32, Seg)], cx: f64, cy: f64, start: f64, sweep: f64, ink: &Ink) {
+    let r = DISC / 2.0;
+    draw::wedge(cx, cy, r, start, start + sweep, &ink.track());
+    let mut done = 0.0;
+    for (i, (v, s)) in segs.iter().enumerate() {
+        let next = (done + v.clamp(0.0, 1.0) as f64).min(1.0);
+        draw::wedge(cx, cy, r, start + sweep * done, start + sweep * next, &ink.seg(i, *s));
+        done = next;
+    }
+}
+
 /// Right-align `s` against `right` with its baseline at `baseline`.
 fn text_baseline_right(s: &str, right: f64, baseline: f64, font: &NSFont, color: &NSColor) {
     text_baseline(s, right - text_width(s, font), baseline, font, color);
@@ -150,7 +187,7 @@ impl Glyph {
             Glyph::Label(s) => vlabel_width(Some(s)),
             Glyph::Icon(name) => draw::symbol_size(name, ICON_PT).map_or(16.0, |s| s.width.ceil()),
             Glyph::Row(v) => v.iter().map(|g| g.width()).sum::<f64>() + SPACING * (v.len().saturating_sub(1)) as f64,
-            Glyph::Pie { .. } | Glyph::Tachometer { .. } => DISC,
+            Glyph::Pie(_) | Glyph::Tachometer(_) => DISC,
             Glyph::Memory { .. } => MEM_LETTER + 2.0 * SPACING + MEM_W,
             Glyph::NetChart { .. } => NET_W,
             Glyph::BatteryDetails { pct, time } => match time {
@@ -277,17 +314,9 @@ impl Glyph {
                 draw::symbol(name, rect(x, (H - s.height) / 2.0, self.width(), s.height), &ink.dim(1.0));
             }
             // Stats ChartViews: an 18 pt square 2 pt down; the unused part is lightGray at 50 %.
-            Glyph::Pie { frac, level } => {
-                let (cx, cy, r) = (x + DISC / 2.0, H / 2.0, DISC / 2.0);
-                draw::wedge(cx, cy, r, -90.0, 270.0, &ink.track());
-                draw::wedge(cx, cy, r, -90.0, -90.0 + 360.0 * frac.clamp(0.0, 1.0) as f64, &ink.fill(*level));
-            }
-            Glyph::Tachometer { frac, level } => {
-                // Stats shifts the centre 4 pt below the frame's middle.
-                let (cx, cy, r) = (x + DISC / 2.0, H / 2.0 + 4.0, DISC / 2.0);
-                draw::wedge(cx, cy, r, 180.0, 360.0, &ink.track());
-                draw::wedge(cx, cy, r, 180.0, 180.0 + 180.0 * frac.clamp(0.0, 1.0) as f64, &ink.fill(*level));
-            }
+            Glyph::Pie(segs) => draw_segments(segs, x + DISC / 2.0, H / 2.0, -90.0, 360.0, ink),
+            // Stats shifts the tachometer's centre 4 pt below the frame's middle.
+            Glyph::Tachometer(segs) => draw_segments(segs, x + DISC / 2.0, H / 2.0 + 4.0, 180.0, 180.0, ink),
             Glyph::Memory { top, bottom } => {
                 // Stats rows: baselines 10 and 1 pt up in the 18 pt frame; 9 pt light, right-aligned.
                 let f = draw::font(9.0, W::Light);
@@ -495,6 +524,20 @@ fn stack(m: Module, st: &State, p: &Prefs) -> Vec<(String, String)> {
     p.list(key).into_iter().filter_map(|id| value(&id).map(|v| (id, v))).collect()
 }
 
+/// Pie / Tachometer segments as Stats sets them: CPU system + user, RAM app + wired +
+/// compressed, Disk used, GPU utilisation.
+fn segments(m: Module, st: &State, p: &Prefs) -> Option<Vec<(f32, Seg)>> {
+    Some(match m {
+        Module::Cpu => vec![(st.cpu.system, Seg::Red), (st.cpu.user, Seg::Blue)],
+        Module::Memory if st.mem.total > 0 => {
+            let t = st.mem.total as f32;
+            vec![(st.mem.app as f32 / t, Seg::Blue), (st.mem.wired as f32 / t, Seg::Orange), (st.mem.compressed as f32 / t, Seg::Pink)]
+        }
+        Module::Storage | Module::Gpu => vec![(usage(m, st, p)?.0, Seg::Blue)],
+        _ => return None,
+    })
+}
+
 /// A module's main fraction (0..1) and level. None = no data / not applicable.
 fn usage(m: Module, st: &State, p: &Prefs) -> Option<(f32, Level)> {
     match m {
@@ -594,20 +637,14 @@ pub fn widget(m: Module, w: Widget, st: &State, p: &Prefs) -> Option<Glyph> {
             let (_, level) = usage(m, st, p)?;
             Glyph::Battery { pct: st.bat.percent, charging: st.bat.charging, level }
         }
-        Widget::PieChart => {
-            let (frac, level) = usage(m, st, p)?;
-            Glyph::Pie { frac, level }
-        }
-        Widget::Tachometer => {
-            let (frac, level) = usage(m, st, p)?;
-            Glyph::Tachometer { frac, level }
-        }
+        Widget::PieChart => Glyph::Pie(segments(m, st, p)?),
+        Widget::Tachometer => Glyph::Tachometer(segments(m, st, p)?),
         Widget::Memory => {
             let (free, used) = match m {
-                Module::Memory if st.mem.total > 0 => (format::gb(st.mem.free), format::gb(st.mem.used)),
+                Module::Memory if st.mem.total > 0 => (format::mem_size(st.mem.free), format::mem_size(st.mem.used)),
                 Module::Storage => {
                     let v = root_volume(st)?;
-                    (format::bytes(v.available), format::bytes(v.total.saturating_sub(v.available)))
+                    (format::disk_size(v.available), format::disk_size(v.total.saturating_sub(v.available)))
                 }
                 _ => return None,
             };
@@ -689,11 +726,16 @@ mod tests {
         use crate::collect::{bluetooth::BtDevice, sensors::{Group, Sensor}, storage::Volume};
         let mut st = State::default();
         st.cpu.total = 0.3;
+        st.cpu.system = 0.1;
+        st.cpu.user = 0.2;
         st.gpu.available = true;
         st.gpu.util = 0.5;
         st.mem.total = 16 << 30;
         st.mem.used = 9 << 30;
         st.mem.free = 7 << 30;
+        st.mem.app = 5 << 30;
+        st.mem.wired = 3 << 30;
+        st.mem.compressed = 1 << 30;
         st.disk.volumes = vec![Volume { total: 500_000_000_000, available: 200_000_000_000, root: true, ..Default::default() }];
         st.hw.has_battery = true;
         st.bat.percent = 72.0;
@@ -714,6 +756,54 @@ mod tests {
         p.set_list("sensors.list", vec!["Tp01".into(), "GONE".into()]);
         let Some(Glyph::Stack(v)) = widget(Module::Sensors, Widget::Sensors, &populated(), &p) else { panic!("not a stack") };
         assert_eq!(v, [("Tp01".to_string(), "48°".to_string())]);
+    }
+
+    #[test]
+    fn stack_all_gone_is_none() {
+        let mut p = Prefs::in_memory();
+        p.set_list("sensors.list", vec!["GONE".into(), "ALSO_GONE".into()]);
+        assert!(widget(Module::Sensors, Widget::Sensors, &populated(), &p).is_none());
+    }
+
+    #[test]
+    fn stack_skips_device_without_battery() {
+        use crate::collect::bluetooth::BtDevice;
+        let mut st = populated();
+        st.bt.devices.push(BtDevice { name: "Keyboard".into(), connected: true, battery: None });
+        let mut p = Prefs::in_memory();
+        p.set_list("bluetooth.list", vec!["Keyboard".into(), "Mouse".into()]);
+        let Some(Glyph::Stack(v)) = widget(Module::Bluetooth, Widget::Sensors, &st, &p) else { panic!("not a stack") };
+        assert_eq!(v, [("Mouse".to_string(), "80%".to_string())]);
+    }
+
+    #[test]
+    fn pie_and_tachometer_use_stats_segments() {
+        let (st, p) = (populated(), Prefs::in_memory());
+        let Some(Glyph::Pie(cpu)) = widget(Module::Cpu, Widget::PieChart, &st, &p) else { panic!() };
+        assert_eq!(cpu, [(0.1, Seg::Red), (0.2, Seg::Blue)]);
+        let Some(Glyph::Tachometer(ram)) = widget(Module::Memory, Widget::Tachometer, &st, &p) else { panic!() };
+        assert_eq!(ram.iter().map(|s| s.1).collect::<Vec<_>>(), [Seg::Blue, Seg::Orange, Seg::Pink]);
+        let Some(Glyph::Tachometer(gpu)) = widget(Module::Gpu, Widget::Tachometer, &st, &p) else { panic!() };
+        assert_eq!(gpu, [(0.5, Seg::Blue)]);
+        let Some(Glyph::Pie(disk)) = widget(Module::Storage, Widget::PieChart, &st, &p) else { panic!() };
+        assert_eq!(disk.len(), 1);
+    }
+
+    #[test]
+    fn every_catalog_widget_draws() {
+        let mut p = Prefs::in_memory();
+        p.set_list("sensors.list", vec!["Tp01".into()]);
+        p.set_list("bluetooth.list", vec!["Mouse".into()]);
+        let st = populated();
+        for m in crate::engine::MODULES {
+            for &w in widgets::catalog(m) {
+                let g = widget(m, w, &st, &p).unwrap_or_else(|| panic!("{m:?} {w:?} is None"));
+                for color in [true, false] {
+                    // TIFFRepresentation runs the drawing handler.
+                    assert!(image(g.clone(), color).TIFFRepresentation().is_some(), "{m:?} {w:?} color={color}");
+                }
+            }
+        }
     }
 
     #[test]
