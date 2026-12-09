@@ -37,6 +37,8 @@ pub const PANES: [(&str, &str); 13] = [
     ("About", "info.circle"),
 ];
 const PERFORMANCE: usize = 11;
+const SENSORS: usize = 8;
+const BLUETOOTH: usize = 9;
 
 pub enum Ctl {
     /// Stats-style widget strip (picker.rs).
@@ -116,7 +118,7 @@ pub const ROWS: &[Row] = &[
     Row { pane: 9, label: "", ctl: Ctl::Note("Off by default to save energy. macOS asks for Bluetooth permission the first time.") },
     Row { pane: 10, label: "Colored usage levels", ctl: Ctl::Toggle("appearance.color") },
     Row { pane: 10, label: "Show labels", ctl: Ctl::Toggle("appearance.labels") },
-    Row { pane: 10, label: "", ctl: Ctl::Note("Monochrome icons adapt to light and dark menu bars automatically. Colour is used only for elevated and critical levels.") },
+    Row { pane: 10, label: "", ctl: Ctl::Note("Monochrome icons adapt to light and dark menu bars automatically. Colour mode tints elevated and critical levels, and the Pie, Tachometer and Network chart segments.") },
     Row { pane: 11, label: "History length", ctl: Ctl::Choice("perf.history", &[("60 samples", 60), ("120 samples", 120), ("300 samples", 300), ("600 samples", 600)]) },
     Row { pane: 11, label: "Menu bar refresh", ctl: Ctl::Choice("perf.adaptive", &[("Eco (lowest energy)", 2), ("Balanced", 1), ("Live (every sample)", 0)]) },
     Row { pane: 11, label: "", ctl: Ctl::Note("Sampling always runs at the chosen intervals and popovers always update live. Each menu bar repaint costs macOS about 17 ms of CPU, so Eco repaints only on large changes (at least every 15 s), Balanced on visible changes (at least every 5 s), Live on every change.") },
@@ -198,6 +200,8 @@ pub struct SetIvars {
     window: RefCell<Option<Retained<NSWindow>>>,
     detail: RefCell<Option<Retained<NSView>>>,
     pane: Cell<usize>,
+    /// (items, module on) the Sensors/Bluetooth list was built with.
+    pick_sig: Cell<(usize, bool)>,
     live: RefCell<Option<Retained<NSTextField>>>,
     table: RefCell<Option<Retained<NSTableView>>>,
 }
@@ -330,6 +334,7 @@ impl Settings {
             window: RefCell::new(None),
             detail: RefCell::new(None),
             pane: Cell::new(0),
+            pick_sig: Cell::new((0, true)),
             live: RefCell::new(None),
             table: RefCell::new(None),
         });
@@ -524,16 +529,11 @@ impl Settings {
     /// scroll view (Apple Silicon reports dozens of temperature sensors).
     fn pick_list(&self, i: usize, key: &str) -> Retained<NSView> {
         let mtm = self.mtm();
-        let items: Vec<(String, String)> = {
-            let st = engine::state();
-            if key == "sensors.list" {
-                st.sensors.temps.iter().map(|s| (s.key.clone(), format!("{} {}", s.group.title(), s.key))).collect()
-            } else {
-                st.bt.devices.iter().map(|d| (d.name.clone(), d.name.clone())).collect()
-            }
-        };
+        let (items, module_on) = pick_items(key);
+        self.ivars().pick_sig.set((items.len(), module_on));
         if items.is_empty() {
-            let l = NSTextField::labelWithString(&ns("Nothing reported yet."), mtm);
+            let msg = if module_on { "Nothing reported yet." } else { "Turn the module on to list devices." };
+            let l = NSTextField::labelWithString(&ns(msg), mtm);
             l.setTextColor(Some(&NSColor::secondaryLabelColor()));
             return Retained::into_super(Retained::into_super(l));
         }
@@ -608,6 +608,17 @@ impl Settings {
     }
 }
 
+/// What the Sensors / Bluetooth lists show now, and whether their module is on
+/// (Bluetooth only samples when enabled).
+fn pick_items(key: &str) -> (Vec<(String, String)>, bool) {
+    let st = engine::state();
+    if key == "sensors.list" {
+        (st.sensors.temps.iter().map(|s| (s.key.clone(), format!("{} {}", s.group.title(), s.key))).collect(), true)
+    } else {
+        (st.bt.devices.iter().map(|d| (d.name.clone(), d.name.clone())).collect(), prefs::lock().on("bluetooth.show"))
+    }
+}
+
 pub fn open(mtm: MainThreadMarker) {
     let s = SETTINGS.with(|s| s.borrow_mut().get_or_insert_with(|| Settings::new(mtm)).clone());
     engine::update(|c| c.settings_open = true);
@@ -629,6 +640,16 @@ pub fn tick() {
             if let Some(l) = s.ivars().live.borrow().as_ref() {
                 l.setStringValue(&ns(&diag_text()));
             }
+        }
+        // The lists are built once: rebuild when the sensors/devices reported change.
+        let key = match s.ivars().pane.get() {
+            SENSORS => "sensors.list",
+            BLUETOOTH => "bluetooth.list",
+            _ => return,
+        };
+        let (items, on) = pick_items(key);
+        if visible && (items.len(), on) != s.ivars().pick_sig.get() {
+            reload_pane_later();
         }
     });
 }
