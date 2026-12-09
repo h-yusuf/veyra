@@ -25,8 +25,11 @@ Veyra is a Rust clone of [Stats](https://github.com/exelban/stats) by Serhiy Myt
 
 * Click an item to open its popover; click outside to close it.
 * ⌘-drag items to reorder them (macOS remembers the order).
-* Settings → Menu Bar turns modules on/off. Hidden modules stop sampling.
-* Each module's Settings pane starts with a widget strip: click a widget to
+* Settings opens on a Dashboard (this Mac's hardware). Each module pane shows
+  live charts and details; the gear switches it to that module's settings,
+  and the switch next to it shows or hides the module in the menu bar
+  (also listed under Settings → General). Hidden modules stop sampling.
+* A module's settings start with a widget strip: click a widget to
   toggle it, drag to reorder, and enable several widgets per module (the
   Network State widget is a status dot). A module with no widgets on is hidden.
 * Each module has its own update interval; temperature units,
@@ -77,7 +80,7 @@ app/src/
     menubar.rs       status items, popover, refresh timer, sleep/wake observers
     glyph.rs         menu bar widgets (text, charts, bars, arrows, battery)
     panel.rs         popover content per module
-    settings.rs      Settings window (sidebar + 13 panes, diagnostics)
+    settings.rs      Settings window (sidebar, Dashboard, module overview/settings, diagnostics)
     draw.rs icon.rs checks.rs
 ```
 
