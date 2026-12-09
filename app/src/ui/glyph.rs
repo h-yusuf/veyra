@@ -604,6 +604,7 @@ pub fn widget(m: Module, w: Widget, st: &State, p: &Prefs) -> Option<Glyph> {
                 _ => return None,
             };
             let level = usage(m, st, p).map_or(Level::Normal, |u| u.1);
+            let label = if p.on("appearance.labels") { label } else { "" };
             Glyph::Mini { label, value: value.unwrap_or_else(|| "—".into()), level }
         }
         Widget::LineChart => {
@@ -748,6 +749,22 @@ mod tests {
         assert!(matches!(widget(Module::Network, Widget::State, &st, &p), Some(Glyph::Dot { online: false })));
         p.set("network.check", 0);
         assert!(matches!(widget(Module::Network, Widget::State, &st, &p), Some(Glyph::Dot { online: true })));
+    }
+
+    #[test]
+    fn mini_label_follows_setting() {
+        let mut p = Prefs::in_memory();
+        let st = sample();
+        p.set("appearance.labels", 1);
+        assert!(matches!(widget(Module::Cpu, Widget::Mini, &st, &p), Some(Glyph::Mini { label: "CPU", .. })));
+        p.set("appearance.labels", 0);
+        assert!(matches!(widget(Module::Cpu, Widget::Mini, &st, &p), Some(Glyph::Mini { label: "", .. })));
+    }
+
+    #[test]
+    fn dot_row_is_not_template() {
+        let row = Glyph::Row(vec![Glyph::Dot { online: true }]);
+        assert!(!ink(&row, false).1);
     }
 
     #[test]
