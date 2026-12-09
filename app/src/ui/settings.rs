@@ -60,9 +60,6 @@ const IV_FAST: &[(&str, i32)] = &[("0.5 s", 500), ("1 s", 1000), ("2 s", 2000), 
 const IV_SLOW: &[(&str, i32)] = &[("1 s", 1000), ("2 s", 2000), ("5 s", 5000), ("10 s", 10000), ("30 s", 30000), ("1 min", 60000)];
 const IV_VSLOW: &[(&str, i32)] = &[("10 s", 10000), ("30 s", 30000), ("1 min", 60000), ("2 min", 120000), ("5 min", 300000)];
 const TOP: &[(&str, i32)] = &[("Off", 0), ("3", 3), ("5", 5), ("8", 8)];
-const PCT: &[(&str, i32)] = &[("Percentage", 0), ("Line chart", 1), ("Chart + percentage", 2), ("Vertical bar", 3), ("Horizontal bar", 4)];
-const CPU_STYLE: &[(&str, i32)] =
-    &[("Percentage", 0), ("Line chart", 1), ("Chart + percentage", 2), ("Vertical bar", 3), ("Horizontal bar", 4), ("Per-core bars", 5)];
 
 pub const ROWS: &[Row] = &[
     Row { pane: 0, label: "Launch at login", ctl: Ctl::LaunchAtLogin },

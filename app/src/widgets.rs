@@ -1,6 +1,9 @@
 //! Per-module menu bar widgets (Stats model): catalog, active list, toggle and reorder.
 //! Each widget has a pref `<module>.w.<widget>`: 0 = off, n > 0 = position in the menu bar.
 
+// Nothing consumes this module until Task 3 (render) / Task 5 (settings picker, uses name()).
+#![allow(dead_code)]
+
 use crate::engine::Module;
 use crate::prefs::Prefs;
 
@@ -53,7 +56,7 @@ impl Widget {
             Widget::Speed => "Speed widget",
             Widget::Battery => "Battery widget",
             Widget::BatteryDetails => "Battery details widget",
-            Widget::Sensors => "Sensors widget",
+            Widget::Sensors => "Stack widget",
             Widget::Memory => "Memory widget",
             Widget::Tachometer => "Tachometer widget",
             Widget::State => "State widget",
@@ -162,6 +165,15 @@ mod tests {
         reorder(Module::Cpu, &[LineChart, Mini], &mut p);
         assert_eq!(active(Module::Cpu, &p), [LineChart, Mini]);
         assert_eq!(p.get("cpu.w.bar_chart"), 0);
+    }
+
+    #[test]
+    fn widget_names_match_stats() {
+        let all = [Label, Mini, LineChart, BarChart, PieChart, NetworkChart, Speed, Battery, BatteryDetails, Sensors, Memory, Tachometer, State, Icon];
+        let names = ["Label widget", "Mini widget", "Line chart widget", "Bar chart widget", "Pie chart widget", "Network chart widget", "Speed widget", "Battery widget", "Battery details widget", "Stack widget", "Memory widget", "Tachometer widget", "State widget", "Icon widget"];
+        for (w, n) in all.iter().zip(names) {
+            assert_eq!(w.name(), n);
+        }
     }
 
     #[test]
