@@ -463,6 +463,8 @@ pub fn significance(m: Module, st: &State, p: &Prefs) -> (f64, f64) {
         Module::Sensors => (st.cpu_temp().unwrap_or(0.0), 2.0),
         Module::Battery => (st.bat.percent + if st.bat.charging { 1000.0 } else { 0.0 }, 0.5),
         Module::Bluetooth => (st.bt.devices.iter().filter(|d| d.connected).count() as f64, 0.5),
+        // Never gated: the item repaints only when its text changes (glyph key).
+        Module::Clock => (0.0, 0.0),
     }
 }
 
@@ -477,6 +479,7 @@ fn short(m: Module) -> &'static str {
         Module::Battery => "BAT",
         Module::Sensors => "SEN",
         Module::Bluetooth => "BLE",
+        Module::Clock => "CLK",
     }
 }
 
@@ -491,6 +494,7 @@ fn symbol(m: Module) -> &'static str {
         Module::Battery => "battery.100",
         Module::Sensors => "fanblades.fill",
         Module::Bluetooth => "point.3.filled.connected.trianglepath.dotted",
+        Module::Clock => "clock.fill",
     }
 }
 
@@ -514,6 +518,11 @@ fn root_volume(st: &State) -> Option<&crate::collect::storage::Volume> {
 /// Stack (id, value) pairs for the ids in `<module>.list`, in list order.
 /// Ids that no longer exist (sensor gone, device unpaired or without battery) are skipped.
 fn stack(m: Module, st: &State, p: &Prefs) -> Vec<(String, String)> {
+    if m == Module::Clock {
+        // Stats Clock callback: every enabled clock, (name, formatted now).
+        let now = crate::clock::now_unix();
+        return crate::clock::list(p).iter().filter(|c| c.enabled).map(|c| (c.name.clone(), c.formatted(now))).collect();
+    }
     let f = p.get("sensors.unit") == 1;
     let value = |id: &str| match m {
         Module::Sensors => st.sensors.temps.iter().find(|s| s.key == id).map(|s| format::temp_short(s.value, f)),
@@ -572,7 +581,7 @@ fn usage(m: Module, st: &State, p: &Prefs) -> Option<(f32, Level)> {
             st.hw.has_battery.then_some(((b.percent / 100.0) as f32, lvl))
         }
         Module::Sensors => sensor(st, p).1.map(|c| ((c / 100.0) as f32, draw::temp_level(c))),
-        Module::Network | Module::Bluetooth => None,
+        Module::Network | Module::Bluetooth | Module::Clock => None,
     }
 }
 
@@ -821,6 +830,20 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn clock_stack_shows_enabled_clocks() {
+        use crate::clock::{self, Clock};
+        let mut p = Prefs::in_memory();
+        let utc = Clock { name: "UTC".into(), tz: "0".into(), format: "HH:mm".into(), ..Clock::local() };
+        let off = Clock { name: "Off".into(), enabled: false, ..utc.clone() };
+        clock::set_list(&mut p, &[utc, off]);
+        let Some(Glyph::Stack(v)) = widget(Module::Clock, Widget::Sensors, &State::default(), &p) else { panic!("not a stack") };
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].0, "UTC");
+        assert_eq!(v[0].1.len(), 5, "{v:?}");
+        assert!(matches!(widget(Module::Clock, Widget::Label, &State::default(), &p), Some(Glyph::Label("CLK"))));
     }
 
     #[test]

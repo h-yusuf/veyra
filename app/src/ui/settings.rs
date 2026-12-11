@@ -23,7 +23,7 @@ use std::cell::{Cell, RefCell};
 extern "C" {}
 
 /// Sidebar, in Stats' order: Dashboard, the modules, then app settings.
-pub const PANES: [(&str, &str); 13] = [
+pub const PANES: [(&str, &str); 14] = [
     ("Dashboard", "square.grid.3x3.fill"),
     ("CPU", "cpu"),
     ("GPU", "square.stack.3d.up"),
@@ -33,6 +33,7 @@ pub const PANES: [(&str, &str); 13] = [
     ("Network", "network"),
     ("Battery", "battery.75percent"),
     ("Bluetooth", "antenna.radiowaves.left.and.right"),
+    ("Clock", "clock"),
     ("General", "gearshape"),
     ("Appearance", "paintbrush"),
     ("Performance", "gauge.with.dots.needle.33percent"),
@@ -47,10 +48,11 @@ const SENSORS: usize = 5;
 const NETWORK: usize = 6;
 const BATTERY: usize = 7;
 const BLUETOOTH: usize = 8;
-const GENERAL: usize = 9;
-const APPEARANCE: usize = 10;
-const PERFORMANCE: usize = 11;
-const ABOUT: usize = 12;
+const CLOCK: usize = 9;
+const GENERAL: usize = 10;
+const APPEARANCE: usize = 11;
+const PERFORMANCE: usize = 12;
+const ABOUT: usize = 13;
 
 /// The module a sidebar pane belongs to.
 fn pane_module(idx: usize) -> Option<Module> {
@@ -63,6 +65,7 @@ fn pane_module(idx: usize) -> Option<Module> {
         NETWORK => Module::Network,
         BATTERY => Module::Battery,
         BLUETOOTH => Module::Bluetooth,
+        CLOCK => Module::Clock,
         _ => return None,
     })
 }
@@ -94,6 +97,10 @@ pub enum Ctl {
     /// One checkbox per sensor / device for a string-list pref.
     Pick(&'static str),
     FanNote,
+    /// Clock list editor (Stats Clock settings table).
+    Clocks,
+    /// Which clocks the Clock popup lists.
+    ClockPopup,
     Diag,
     About,
     /// Stats PreferencesSwitch: switch `key` plus a value control for `key.v`,
@@ -147,6 +154,7 @@ pub const ROWS: &[Row] = &[
     Row { pane: GENERAL, tab: Tab::Module, label: "Network", ctl: Ctl::Toggle("network.show") },
     Row { pane: GENERAL, tab: Tab::Module, label: "Battery", ctl: Ctl::Toggle("battery.show") },
     Row { pane: GENERAL, tab: Tab::Module, label: "Bluetooth", ctl: Ctl::Toggle("bluetooth.show") },
+    Row { pane: GENERAL, tab: Tab::Module, label: "Clock", ctl: Ctl::Toggle("clock.show") },
     Row { pane: GENERAL, tab: Tab::Module, label: "", ctl: Ctl::Note("Hidden modules stop sampling. Hold ⌘ and drag items in the menu bar to reorder them.") },
     Row { pane: GENERAL, tab: Tab::Module, label: "", ctl: Ctl::Section("") },
     Row { pane: GENERAL, tab: Tab::Module, label: "Settings", ctl: Ctl::Reset },
@@ -180,6 +188,11 @@ pub const ROWS: &[Row] = &[
     Row { pane: BLUETOOTH, tab: Tab::Module, label: "Update interval", ctl: Ctl::Choice("bluetooth.interval", IV_VSLOW) },
     Row { pane: BLUETOOTH, tab: Tab::Module, label: "Stack widget", ctl: Ctl::Pick("bluetooth.list") },
     Row { pane: BLUETOOTH, tab: Tab::Module, label: "", ctl: Ctl::Note("Off by default to save energy. macOS asks for Bluetooth permission the first time.") },
+    Row { pane: CLOCK, tab: Tab::Module, label: "", ctl: Ctl::Clocks },
+    Row { pane: CLOCK, tab: Tab::Module, label: "", ctl: Ctl::Note("Formats use Unicode date patterns (yyyy-MM-dd HH:mm:ss). The menu bar repaints only when the shown text changes: every second when a format shows seconds, else once a minute.") },
+    Row { pane: CLOCK, tab: Tab::Popup, label: "Calendar", ctl: Ctl::Toggle("clock.calendar") },
+    Row { pane: CLOCK, tab: Tab::Popup, label: "Show week numbers", ctl: Ctl::Toggle("clock.weeknumbers") },
+    Row { pane: CLOCK, tab: Tab::Popup, label: "Clocks", ctl: Ctl::ClockPopup },
     Row { pane: APPEARANCE, tab: Tab::Module, label: "Colored usage levels", ctl: Ctl::Toggle("appearance.color") },
     Row { pane: APPEARANCE, tab: Tab::Module, label: "Show labels", ctl: Ctl::Toggle("appearance.labels") },
     Row { pane: APPEARANCE, tab: Tab::Module, label: "", ctl: Ctl::Note("Monochrome icons adapt to light and dark menu bars automatically. Colour mode tints elevated and critical levels, and the Pie, Tachometer and Network chart segments.") },
@@ -774,6 +787,15 @@ impl Settings {
                 drop(p);
                 return Some(self.levels(i, k));
             }
+            // These read prefs themselves: release the lock first.
+            Ctl::Clocks => {
+                drop(p);
+                super::clock_settings::editor(mtm)
+            }
+            Ctl::ClockPopup => {
+                drop(p);
+                super::clock_settings::popup_list(mtm)
+            }
             Ctl::Diag | Ctl::About => {
                 drop(p);
                 let text = if matches!(row.ctl, Ctl::Diag) { diag_text() } else { about_text() };
@@ -958,6 +980,7 @@ impl Settings {
         let module = pane_module(idx);
         let overview = module.is_some() && self.ivars().overview.get();
         engine::update(|c| c.viewing = if overview { module } else { None });
+        menubar::schedule_clock();
 
         // Header: title, mode button and enable switch (Stats module header).
         let title = NSTextField::labelWithString(&ns(PANES[idx].0), mtm);
@@ -1228,6 +1251,8 @@ pub fn open(mtm: MainThreadMarker) {
         NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
         w.makeKeyAndOrderFront(None);
     }
+    // show_pane ran before the window was visible: re-time the clock for the overview.
+    menubar::schedule_clock();
 }
 
 /// Called from the refresh timer: keep the live diagnostics text current.
@@ -1275,6 +1300,19 @@ pub fn reload_pane_later() {
 #[allow(dead_code)]
 pub fn is_open() -> bool {
     SETTINGS.with(|s| s.borrow().as_ref().is_some_and(|s| s.ivars().window.borrow().as_ref().is_some_and(|w| w.isVisible())))
+}
+
+/// True while the visible window shows `m`'s live overview. Never panics while
+/// the window is being created (the cell is then mutably borrowed).
+pub fn showing(m: Module) -> bool {
+    SETTINGS.with(|s| {
+        let Ok(s) = s.try_borrow() else { return false };
+        s.as_ref().is_some_and(|s| {
+            s.ivars().overview.get()
+                && pane_module(s.ivars().pane.get()) == Some(m)
+                && s.ivars().window.borrow().as_ref().is_some_and(|w| w.isVisible())
+        })
+    })
 }
 
 /// `--settings-shots <dir>`: render every pane to PNG without showing the window.

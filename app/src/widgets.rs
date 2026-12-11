@@ -74,6 +74,7 @@ pub fn catalog(m: Module) -> &'static [Widget] {
         Module::Battery => &[Label, Mini, BarChart, Battery, BatteryDetails, Icon],
         Module::Sensors => &[Label, Mini, Sensors, BarChart, Icon],
         Module::Bluetooth => &[Label, Sensors, Icon],
+        Module::Clock => &[Label, Sensors, Icon],
     }
 }
 
@@ -120,6 +121,10 @@ mod tests {
         assert_eq!(active(Module::Battery, &p), [Battery]);
         assert_eq!(active(Module::Sensors, &p), [Mini, Sensors]);
         assert_eq!(active(Module::Bluetooth, &p), [Sensors]);
+        // Stats Clock config.plist: off, Stack on; Label (CLK) and Icon offered.
+        assert_eq!(catalog(Module::Clock), [Label, Sensors, Icon]);
+        assert_eq!(active(Module::Clock, &p), [Sensors]);
+        assert!(!p.on("clock.show"));
     }
 
     #[test]

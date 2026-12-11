@@ -382,6 +382,40 @@
    "value": 2,
    "unit": "s",
    "estimated": true
+  },
+  {
+   "name": "clock wake (format with seconds, or Clock popup open)",
+   "group": "menu bar",
+   "value": 1,
+   "unit": "s",
+   "source": "Stats ClockReader (1 s, aligned to the second)"
+  },
+  {
+   "name": "clock wake (format without seconds)",
+   "group": "menu bar",
+   "value": 60,
+   "unit": "s",
+   "estimated": true
+  },
+  {
+   "name": "clock wake delay past the boundary",
+   "group": "menu bar",
+   "value": 5,
+   "unit": "ms",
+   "estimated": true
+  },
+  {
+   "name": "clock timer tolerance",
+   "group": "menu bar",
+   "value": 50,
+   "unit": "ms",
+   "estimated": true
+  },
+  {
+   "name": "clock formatter cache size",
+   "group": "performance",
+   "value": 64,
+   "estimated": true
   }
  ]
 }

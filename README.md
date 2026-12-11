@@ -5,7 +5,7 @@
 A lightweight, Rust-powered system monitor for macOS. Monochrome, minimalist,
 native macOS — it lives in the menu bar.
 
-CPU, GPU, memory, network, storage, battery, sensors and Bluetooth — each as
+CPU, GPU, memory, network, storage, battery, sensors, Bluetooth and clocks — each as
 its own menu bar item with a popover, plus a Settings window. No WebView, no
 background services, no telemetry, no accounts. The only network traffic is
 the optional internet check (a TCP handshake to 1.1.1.1, no data) and the

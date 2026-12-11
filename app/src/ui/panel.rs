@@ -495,6 +495,128 @@ fn network(pp: &mut P, st: &State, p: &Prefs, bits: bool) {
     }
 }
 
+/// `s` centred horizontally on `cx` and vertically in the band `top..top + h`.
+fn text_mid(s: &str, cx: f64, top: f64, h: f64, f: &objc2_app_kit::NSFont, color: &NSColor) {
+    draw::text_center(s, cx, top + (h - (f.ascender() - f.descender())) / 2.0, f, color);
+}
+
+/// Stats Clock popup: month calendar (optional week numbers), then one card per
+/// clock shown in the popup (Modules/Clock/popup.swift).
+fn clock_popup(pp: &mut P, p: &Prefs) {
+    use crate::clock;
+    pp.title("Clock");
+    if p.on("clock.calendar") {
+        // Stats CalendarView: month title row, weekday header, 6 weeks; today in a red disc.
+        let weeks_col = p.on("clock.weeknumbers");
+        let (y, m, d) = clock::today();
+        let grid = clock::month_grid(y, m, clock::first_weekday());
+        let off = weeks_col as usize;
+        let cw = pp.inner() / (7 + off) as f64;
+        let ch = 30.0;
+        let cx = |i: usize| PAD + (i + off) as f64 * cw + cw / 2.0;
+        if pp.draw {
+            let f = font(16.0, W::Semibold);
+            text(&format!("{} {y}", clock::month_name(m)), PAD, pp.y + (ch - (f.ascender() - f.descender())) / 2.0, &f, &draw::label());
+        }
+        pp.gap(ch + 6.0);
+        let border = |pp: &P| {
+            if pp.draw && weeks_col {
+                fill_round(rect(PAD + cw - 0.5, pp.y, 0.5, ch), 0.0, &NSColor::separatorColor());
+            }
+        };
+        if pp.draw {
+            let f = font(10.0, W::Regular);
+            for (i, s) in clock::weekday_symbols().iter().enumerate() {
+                text_mid(s, cx(i), pp.y, ch, &f, &draw::secondary());
+            }
+        }
+        border(pp);
+        pp.gap(ch);
+        for week in &grid {
+            if pp.draw {
+                if weeks_col {
+                    let (wy, wm, wd) = week[0];
+                    text_mid(&clock::week_of_year(wy, wm, wd).to_string(), PAD + cw / 2.0, pp.y, ch, &font(10.0, W::Medium), &draw::secondary());
+                }
+                for (i, &(dy, dm, dd)) in week.iter().enumerate() {
+                    let today = (dy, dm, dd) == (y, m, d);
+                    let color = if today {
+                        let r = cw.min(ch) * 0.4;
+                        fill_round(rect(cx(i) - r, pp.y + ch / 2.0 + 0.5 - r, 2.0 * r, 2.0 * r), r, &NSColor::systemRedColor());
+                        NSColor::whiteColor()
+                    } else if dm != m {
+                        draw::tertiary()
+                    } else {
+                        draw::label()
+                    };
+                    text_mid(&dd.to_string(), cx(i), pp.y, ch, &font(12.0, if today { W::Semibold } else { W::Regular }), &color);
+                }
+            }
+            border(pp);
+            pp.gap(ch);
+        }
+        pp.gap(8.0);
+    }
+    let list: Vec<_> = clock::list(p).into_iter().filter(|c| c.popup).collect();
+    if list.is_empty() {
+        return;
+    }
+    pp.csection("Clocks");
+    let now = clock::now_unix();
+    let local = clock::zone_offset("local", now);
+    for c in &list {
+        // Stats ClockView: 50 pt card, 8 pt insets, 34 pt analog face, name over
+        // time on the left, GMT offset over weekday (and day difference) on the right.
+        if pp.draw {
+            let (top, right) = (pp.y, pp.right());
+            fill_round(rect(PAD, top, pp.inner(), 50.0), 6.0, &NSColor::labelColor().colorWithAlphaComponent(0.05));
+            let offset = clock::zone_offset(&c.tz, now);
+            let (cxf, cyf, r) = (PAD + 8.0 + 17.0, top + 25.0, 17.0);
+            let face = objc2_app_kit::NSBezierPath::bezierPathWithOvalInRect(rect(cxf - r + 0.5, cyf - r + 0.5, 2.0 * r - 1.0, 2.0 * r - 1.0));
+            NSColor::controlBackgroundColor().setFill();
+            face.fill();
+            draw::tertiary().setStroke();
+            face.setLineWidth(1.0);
+            face.stroke();
+            let (h, mi, s) = clock::hms(now, offset);
+            let hand = |deg: f64, len: f64, width: f64, color: Retained<NSColor>| {
+                let a = deg.to_radians();
+                let path = objc2_app_kit::NSBezierPath::bezierPath();
+                path.moveToPoint(objc2_foundation::NSPoint::new(cxf, cyf));
+                path.lineToPoint(objc2_foundation::NSPoint::new(cxf + len * a.sin(), cyf - len * a.cos()));
+                path.setLineWidth(width);
+                path.setLineCapStyle(objc2_app_kit::NSLineCapStyle::Round);
+                color.setStroke();
+                path.stroke();
+            };
+            hand(h as f64 * 30.0 + mi as f64 * 0.5, r - 4.0, 2.0, NSColor::labelColor());
+            hand(mi as f64 * 6.0, r - 2.0, 2.0, NSColor::secondaryLabelColor());
+            hand(s as f64 * 6.0, r - 1.0, 1.0, NSColor::systemRedColor());
+            fill_round(rect(cxf - 1.5, cyf - 1.5, 3.0, 3.0), 1.5, &NSColor::controlBackgroundColor());
+
+            let small = font(11.0, W::Medium);
+            let tz = clock::gmt_label(offset);
+            let date = (c.tz != "local").then(|| {
+                let diff = clock::day_diff(now, offset, local);
+                let day = clock::format_at("EEE", &c.tz, "gregorian", now);
+                if diff == 0 { day } else { format!("{day} · {diff:+}") }
+            });
+            let right_w = text_width(&tz, &small).max(date.as_deref().map_or(0.0, |s| text_width(s, &font(11.0, W::Regular))));
+            let x = PAD + 8.0 + 34.0 + 8.0;
+            let max = right - 8.0 - right_w - 8.0 - x;
+            let row = |i: f64| top + 8.0 + i * 18.0;
+            text(&fit(&c.name, &small, max), x, row(0.0), &small, &draw::tertiary());
+            let tf = font(13.0, W::Regular);
+            text(&fit(&c.formatted(now), &tf, max), x, row(1.0) - 1.0, &tf, &draw::label());
+            text_right(&tz, right - 8.0, row(0.0), &small, &draw::tertiary());
+            if let Some(dt) = date {
+                text_right(&dt, right - 8.0, row(1.0), &font(11.0, W::Regular), &draw::tertiary());
+            }
+        }
+        pp.gap(58.0);
+    }
+}
+
 fn content(pp: &mut P, m: Module, st: &State, p: &Prefs) {
     let fahrenheit = p.get("sensors.unit") == 1;
     let bits = p.get("network.units") == 1;
@@ -583,6 +705,7 @@ fn content(pp: &mut P, m: Module, st: &State, p: &Prefs) {
             }
         }
         Module::Network => network(pp, st, p, bits),
+        Module::Clock => clock_popup(pp, p),
         Module::Storage => {
             // Stats Modules/Disk/popup.swift: dashboard, usage history, details, top processes.
             let d = &st.disk;

@@ -2,7 +2,7 @@
 //! transient NSPopover, a coalesced refresh timer and sleep/wake observers.
 
 use super::{glyph, panel, panel::PanelView};
-use crate::engine::{self, Control, Module, MODULES};
+use crate::engine::{self, Control, Module, MODULES, NMOD};
 use crate::prefs::{self, Prefs};
 use crate::widgets;
 use block2::RcBlock;
@@ -117,7 +117,7 @@ impl AppDelegate {
 
 pub struct Ui {
     pub items: Vec<Retained<NSStatusItem>>,
-    pub shown: [bool; 8],
+    pub shown: [bool; NMOD],
     keys: Vec<String>,
     /// Appearance name each item's image was last drawn for.
     last_app: Vec<String>,
@@ -126,13 +126,45 @@ pub struct Ui {
     pub target: Retained<AppDelegate>,
     timer: Option<Retained<NSTimer>>,
     last_seq: u64,
-    last_val: [f64; 8],
-    last_draw: [Instant; 8],
+    last_val: [f64; NMOD],
+    last_draw: [Instant; NMOD],
 }
 
 thread_local! {
     pub static UI: RefCell<Option<Ui>> = const { RefCell::new(None) };
     static FAST: Cell<bool> = const { Cell::new(false) };
+    /// Clock: one-shot timer for the next second or minute boundary.
+    static CLOCK_TIMER: RefCell<Option<Retained<NSTimer>>> = const { RefCell::new(None) };
+    /// Set by the clock timer so `refresh` runs although no new sample arrived.
+    static CLOCK_DUE: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Clock module: wake exactly when the shown time can change, and only while a
+/// clock is on screen (menu bar item, Clock popover, Clock overview in Settings).
+/// Per second only when a menu bar format shows seconds or the popup is open,
+/// else once a minute; the item repaints only when its text changed.
+pub fn schedule_clock() {
+    if let Some(t) = CLOCK_TIMER.with(|t| t.borrow_mut().take()) {
+        t.invalidate();
+    }
+    let (item, popup) = UI.with(|u| {
+        u.borrow().as_ref().map_or((false, false), |u| (u.shown[Module::Clock.index()], u.popover.isShown() && u.panel.kind() == Module::Clock))
+    });
+    let popup = popup || super::settings::showing(Module::Clock);
+    if !item && !popup {
+        return;
+    }
+    let seconds = popup || crate::clock::list(&prefs::lock()).iter().any(|c| c.enabled && crate::clock::has_seconds(&c.format));
+    // A few ms past the boundary so the formatter already shows the new value.
+    let delay = crate::clock::until_next(crate::clock::now_unix(), seconds) + 0.005;
+    let block = RcBlock::new(|_t: NonNull<NSTimer>| {
+        CLOCK_DUE.with(|c| c.set(true));
+        refresh(false);
+        schedule_clock();
+    });
+    let t = unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(delay, false, &block) };
+    t.setTolerance(0.05);
+    CLOCK_TIMER.with(|c| *c.borrow_mut() = Some(t));
 }
 
 pub fn set_fast(f: bool) {
@@ -141,8 +173,8 @@ pub fn set_fast(f: bool) {
 
 /// Engine control derived from preferences (popover/sleep state is kept).
 pub fn control_from(p: &Prefs, fast: bool) -> Control {
-    let mut show = [false; 8];
-    let mut intervals_ms = [1000; 8];
+    let mut show = [false; NMOD];
+    let mut intervals_ms = [1000; NMOD];
     for m in MODULES {
         // No active widget → hidden, so it stops sampling too (the pref stays on).
         show[m.index()] = p.on(&format!("{}.show", m.key())) && !widgets::active(m, p).is_empty();
@@ -171,7 +203,7 @@ fn setup(target: &AppDelegate) {
     let bar = NSStatusBar::systemStatusBar();
     // New status items appear to the left of older ones; create in reverse so
     // the default order reads CPU, GPU, RAM, … from left to right.
-    let mut items: Vec<Option<Retained<NSStatusItem>>> = vec![None; 8];
+    let mut items: Vec<Option<Retained<NSStatusItem>>> = vec![None; NMOD];
     for m in MODULES.iter().rev() {
         let it = bar.statusItemWithLength(unsafe { NSVariableStatusItemLength });
         it.setAutosaveName(Some(&NSString::from_str(&format!("veyra.{}", m.key()))));
@@ -196,16 +228,16 @@ fn setup(target: &AppDelegate) {
     UI.with(|u| {
         *u.borrow_mut() = Some(Ui {
             items: items.into_iter().map(|i| i.unwrap()).collect(),
-            shown: [false; 8],
-            keys: vec![String::new(); 8],
-            last_app: vec![String::new(); 8],
+            shown: [false; NMOD],
+            keys: vec![String::new(); NMOD],
+            last_app: vec![String::new(); NMOD],
             popover,
             panel,
             target,
             timer: None,
             last_seq: u64::MAX,
-            last_val: [f64::NAN; 8],
-            last_draw: [Instant::now(); 8],
+            last_val: [f64::NAN; NMOD],
+            last_draw: [Instant::now(); NMOD],
         })
     });
     apply_prefs(mtm);
@@ -260,7 +292,9 @@ pub fn apply_prefs(mtm: MainThreadMarker) {
         u.last_seq = u64::MAX;
         // One coalesced timer at the fastest visible interval; AppKit may shift
         // it by the tolerance to batch wake-ups with other timers.
-        let min_ms = MODULES.iter().filter(|m| u.shown[m.index()]).map(|m| ctl.intervals_ms[m.index()]).min().unwrap_or(2000);
+        // Clock has its own boundary timer (schedule_clock).
+        let min_ms =
+            MODULES.iter().filter(|m| u.shown[m.index()] && **m != Module::Clock).map(|m| ctl.intervals_ms[m.index()]).min().unwrap_or(2000);
         let secs = if fast { 0.25 } else { (min_ms as f64 / 1000.0).clamp(0.5, 5.0) };
         if let Some(t) = u.timer.take() {
             t.invalidate();
@@ -271,6 +305,7 @@ pub fn apply_prefs(mtm: MainThreadMarker) {
         u.timer = Some(t);
     });
     refresh(true);
+    schedule_clock();
 }
 
 pub fn refresh(force: bool) {
@@ -280,7 +315,8 @@ pub fn refresh(force: bool) {
         let Some(u) = u.as_mut() else { return };
         let mtm = u.target.mtm();
         let seq = engine::state().seq;
-        if !force && seq == u.last_seq {
+        let clock_due = CLOCK_DUE.with(|c| c.replace(false));
+        if !force && seq == u.last_seq && !clock_due {
             return;
         }
         u.last_seq = seq;
@@ -380,5 +416,8 @@ pub fn toggle_popover(m: Module) {
         #[allow(deprecated)]
         NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
         pop.showRelativeToRect_ofView_preferredEdge(b.bounds(), &b, NSRectEdge::MaxY);
+    }
+    if m == Module::Clock {
+        schedule_clock();
     }
 }

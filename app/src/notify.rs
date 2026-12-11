@@ -187,7 +187,7 @@ impl Notify {
 
     /// Notifications due after collector `c` stored a sample. `show` = enabled
     /// modules; like Stats, a disabled module never notifies.
-    pub fn check(&mut self, c: Coll, show: &[bool; 8], st: &State) -> Vec<Act> {
+    pub fn check(&mut self, c: Coll, show: &[bool; crate::engine::NMOD], st: &State) -> Vec<Act> {
         if !self.cfg.any() {
             return Vec::new();
         }
@@ -470,7 +470,7 @@ mod tests {
     use crate::collect::bluetooth::BtDevice;
     use crate::collect::sensors::{Group, Sensor};
 
-    const ALL: [bool; 8] = [true; 8];
+    const ALL: [bool; crate::engine::NMOD] = [true; crate::engine::NMOD];
 
     fn shows(acts: &[Act]) -> Vec<(&str, &str)> {
         acts.iter()
@@ -518,7 +518,7 @@ mod tests {
         n.cfg.cpu[0] = Some(0.5);
         let mut st = State::default();
         st.cpu.total = 1.0;
-        let hidden = [false; 8];
+        let hidden = [false; crate::engine::NMOD];
         for _ in 0..3 {
             assert!(n.check(Coll::Cpu, &hidden, &st).is_empty());
         }
