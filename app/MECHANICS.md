@@ -18,7 +18,7 @@ same values in machine-readable form.
 | Temperature & power | 5 s | request §7 |
 | Battery | 30 s | request §7 |
 | Bluetooth | 60 s, module off by default | request §7, §3 |
-| Top processes | 2 s, only while the CPU or Memory popover is open | estimated |
+| Top processes | CPU/RAM "Update interval for top processes" (1 s, Stats default), else 2 s; only while the CPU, Memory or Disk popover is open | Stats |
 | Self diagnostics | 2 s | estimated |
 
 * One background thread; it sleeps on a condition variable until the next
@@ -72,8 +72,8 @@ macOS convention).
 ## Popovers
 
 * 300 pt wide, transient (close on outside click), one shared popover.
-* Charts show the last *history length* samples (default 120; 60/120/300/600).
-* Top processes: 5 by default (off/3/5/8). Memory is the physical footprint,
+* Popup charts show the module's *Chart history* points (Stats: 1/2/3/5/10 minutes, default 3); the history buffer keeps the larger of *history length* (default 120) and the chart histories.
+* Top processes: Stats' defaults (CPU, RAM, Network 8; Disk 5; choices 0/3/5/8/10/15). Memory is the physical footprint,
   as in Activity Monitor; only the current user's processes are readable.
 
 ## Formatting
@@ -98,11 +98,11 @@ hidden or shown as "Not available".
   totals, interface (network, interface, status, physical address), addresses,
   top processes (download, upload).
 * Internet check (default on): TCP connect to 1.1.1.1:443, timeout 0.9 s,
-  every 5 s while the Network item is shown, every network interval (1 s)
+  at its update interval (default 5 s; Stats offers 1–60 s) while the Network item is shown, at most every network interval (1 s)
   while its popover is open; one connectivity cell per probe, so the grid fills
   like Stats' (90 s with the popover open, 7.5 min in the background). Latency = connect time; jitter = mean absolute difference of the last
   10 round trips. History keeps the last 90 results.
-* Public IP (default off): ipinfo.io over HTTP every 10 min or when the local IP changes.
+* Public IP (default off): ipinfo.io over HTTP when the local IP changes and at the "Auto-refresh public IP address" interval (Stats: never by default, 1/12/24 h).
 * Top processes (default 8): one-shot `nettop -L 1` snapshot (~10 ms) every
   2 s only while the popover is open; rates are deltas between snapshots. A
   streaming `nettop` was measured at ~145 % CPU, so it is never used.

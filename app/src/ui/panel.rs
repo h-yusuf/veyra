@@ -224,7 +224,6 @@ fn slots(p: &Prefs) -> usize {
     p.get("perf.history").max(10) as usize
 }
 
-
 impl P {
     /// Section divider with a centred title: ──── Title ────
     fn csection(&mut self, title: &str) {
@@ -407,8 +406,11 @@ fn proc_icon(path: &str) -> Retained<NSImage> {
 }
 
 /// Stats NetworkChartView: `top` series above the axis, `bottom` below, each
-/// scaled to its own peak or as "Main chart scaling" says (`limit` for Fixed).
-fn mirrored(pp: &mut P, top: (&[f32], &NSColor), bottom: (&[f32], &NSColor), slots: usize, bits: bool, scale: i32, limit: f64) {
+/// scaled to its own peak or as "Main chart scaling" says (`limit` for Fixed);
+/// `reverse` swaps the halves ("Reverse order").
+#[allow(clippy::too_many_arguments)]
+fn mirrored(pp: &mut P, top: (&[f32], &NSColor), bottom: (&[f32], &NSColor), reverse: bool, slots: usize, bits: bool, scale: i32, limit: f64) {
+    let (top, bottom) = if reverse { (bottom, top) } else { (top, bottom) };
     let h = 96.0;
     if pp.draw {
         let r = rect(PAD, pp.y, pp.inner(), h);
@@ -497,13 +499,9 @@ fn network(pp: &mut P, st: &State, p: &Prefs, bits: bool) {
     pp.csection("Usage history");
     let n_slots = hist_n(p, "network");
     let (tx, rx) = (st.h.net_tx.tail(n_slots), st.h.net_rx.tail(n_slots));
-    let (mut top, mut bottom) = ((&tx[..], &*up_c), (&rx[..], &*down_c));
-    if p.on("network.reverse") {
-        std::mem::swap(&mut top, &mut bottom);
-    }
     // Stats SizeUnit.toBytes: decimal units.
     let limit = p.get("network.chart_fixed").max(1) as f64 * 1000f64.powi(p.get("network.chart_fixed_unit").clamp(0, 4));
-    mirrored(pp, top, bottom, n_slots, bits, p.get("network.chart_scale"), limit);
+    mirrored(pp, (&tx, &up_c), (&rx, &down_c), p.on("network.reverse"), n_slots, bits, p.get("network.chart_scale"), limit);
 
     if p.on("network.check") {
         pp.csection("Connectivity history");
@@ -750,11 +748,7 @@ fn content(pp: &mut P, m: Module, st: &State, p: &Prefs) {
             pp.csection("Usage history");
             let n_slots = hist_n(p, "storage");
             let (w, r) = (st.h.disk_w.tail(n_slots), st.h.disk_r.tail(n_slots));
-            let (mut top, mut bottom) = ((&w[..], &*write_c), (&r[..], &*read_c));
-            if p.on("storage.reverse") {
-                std::mem::swap(&mut top, &mut bottom);
-            }
-            mirrored(pp, top, bottom, n_slots, false, SCALE_NONE, 1.0);
+            mirrored(pp, (&w, &write_c), (&r, &read_c), p.on("storage.reverse"), n_slots, false, SCALE_NONE, 1.0);
             pp.csection("Details");
             let na = |pp: &mut P, k: &str, v: Option<String>| match v {
                 Some(v) => pp.row(None, k, &v, &draw::label()),

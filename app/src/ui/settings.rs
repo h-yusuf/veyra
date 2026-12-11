@@ -470,6 +470,7 @@ define_class!(
     unsafe impl NSWindowDelegate for Settings {
         #[unsafe(method(windowWillClose:))]
         fn will_close(&self, _n: &NSNotification) {
+            super::hotkey::cancel_record();
             engine::update(|c| {
                 c.settings_open = false;
                 c.viewing = None;
@@ -1014,6 +1015,7 @@ impl Settings {
 
     fn show_pane(&self, idx: usize) {
         let mtm = self.mtm();
+        super::hotkey::cancel_record(); // its button is rebuilt below
         self.ivars().pane.set(idx);
         *self.ivars().live.borrow_mut() = None;
         *self.ivars().panel.borrow_mut() = None;
@@ -1283,9 +1285,9 @@ pub fn uptime_text() -> String {
 /// What the Sensors / Bluetooth lists show now, and whether their module is on
 /// (Bluetooth only samples when enabled).
 fn pick_items(key: &str) -> (Vec<(String, String)>, bool) {
+    let unknown = prefs::lock().on("sensors.unknown"); // before engine::state(): prefs, then state
     let st = engine::state();
     if key == "sensors.list" {
-        let unknown = prefs::lock().on("sensors.unknown");
         (st.sensors.temps.iter().filter(|s| unknown || s.group != crate::collect::sensors::Group::Other).map(|s| (s.key.clone(), format!("{} {}", s.group.title(), s.key))).collect(), true)
     } else {
         (st.bt.devices.iter().map(|d| (d.name.clone(), d.name.clone())).collect(), prefs::lock().on("bluetooth.show"))

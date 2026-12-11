@@ -41,7 +41,7 @@ extern "C" {
     fn InstallEventHandler(
         target: *mut c_void,
         handler: extern "C" fn(*mut c_void, *mut c_void, *mut c_void) -> i32,
-        n: u32,
+        n: usize, // ItemCount
         list: *const EventTypeSpec,
         user: *mut c_void,
         out: *mut *mut c_void,
@@ -232,8 +232,15 @@ pub fn toggle_record(key: &str, b: &NSButton) {
     });
     let Some(monitor) = (unsafe { NSEvent::addLocalMonitorForEventsMatchingMask_handler(NSEventMask::KeyDown, &block) }) else { return };
     set_button(b, "Listening...", "stop.circle.fill");
-    let button = unsafe { Retained::retain(b as *const NSButton as *mut NSButton) }.expect("button");
-    RECORDING.with(|r| *r.borrow_mut() = Some(Rec { key: key.to_string(), button, monitor, value: 0 }));
+    RECORDING.with(|r| *r.borrow_mut() = Some(Rec { key: key.to_string(), button: objc2::Message::retain(b), monitor, value: 0 }));
+}
+
+/// Abandon a recording without saving (the recorder button is going away).
+pub fn cancel_record() {
+    if let Some(rec) = RECORDING.with(|r| r.borrow_mut().take()) {
+        unsafe { NSEvent::removeMonitor(&rec.monitor) };
+        sync();
+    }
 }
 
 #[cfg(test)]
