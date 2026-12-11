@@ -1022,6 +1022,10 @@ pub fn tick() {
             }
         }
         // The lists are built once: rebuild when the sensors/devices reported change.
+        // Only while the list is on screen (settings mode, Module tab).
+        if s.ivars().overview.get() || s.ivars().tab.get() != Tab::Module {
+            return;
+        }
         let key = match s.ivars().pane.get() {
             SENSORS => "sensors.list",
             BLUETOOTH => "bluetooth.list",
