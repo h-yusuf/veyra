@@ -21,7 +21,6 @@ use std::time::{Duration, Instant};
 pub const CONN_SLOTS: usize = 90;
 const PROBE_TARGET: ([u8; 4], u16) = ([1, 1, 1, 1], 443);
 const PROBE_TIMEOUT: Duration = Duration::from_millis(900);
-const PUBLIC_IP_EVERY: Duration = Duration::from_secs(600);
 
 /// Hardware address and administrative state of an interface.
 /// getifaddrs masks link addresses (02:00:00:00:00:00) for normal apps, so the
@@ -98,7 +97,9 @@ impl Probe {
     /// `has_route` false = no primary interface; skip the probe and record offline.
     /// ponytail: the connect runs inline on the collector thread; only a route
     /// without internet hits the 0.9 s timeout. Move to its own thread if that stalls sampling.
-    pub fn sample(&mut self, has_route: bool, want_public: bool, local_ip: Option<&str>) -> ConnSnap {
+    /// `refresh_h`: Stats "Auto-refresh public IP address" in hours (0 = never:
+    /// only on start and when the local address changes).
+    pub fn sample(&mut self, has_route: bool, want_public: bool, local_ip: Option<&str>, refresh_h: u32) -> ConnSnap {
         let rtt = if has_route {
             let addr = SocketAddr::from(PROBE_TARGET);
             let t0 = Instant::now();
@@ -127,9 +128,10 @@ impl Probe {
                 s.jitter_ms = None;
             }
         }
-        // Public IP: opt-in, refreshed every 10 min or when the local address changes.
+        // Public IP: opt-in, fetched when the local address changes and every `refresh_h` hours.
         if want_public && s.online {
-            let stale = self.public_at.as_ref().is_none_or(|(t, ip)| t.elapsed() > PUBLIC_IP_EVERY || ip.as_deref() != local_ip);
+            let every = (refresh_h > 0).then(|| Duration::from_secs(refresh_h as u64 * 3600));
+            let stale = self.public_at.as_ref().is_none_or(|(t, ip)| every.is_some_and(|e| t.elapsed() > e) || ip.as_deref() != local_ip);
             if stale {
                 self.public_at = Some((Instant::now(), local_ip.map(str::to_string)));
                 let out = self.public.clone();

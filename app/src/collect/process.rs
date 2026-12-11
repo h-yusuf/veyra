@@ -44,6 +44,29 @@ pub fn name_of(pid: i32) -> (String, Option<String>) {
     (if n > 0 { String::from_utf8_lossy(&buf[..n as usize]).into_owned() } else { format!("pid {pid}") }, None)
 }
 
+/// Stats "Combined processes": sum memory per responsible process (an app and
+/// its helpers), keyed by the responsible pid. Input/output: (pid, footprint).
+fn combine(rows: &[(i32, u64)], responsible: impl Fn(i32) -> i32) -> Vec<(i32, u64)> {
+    let mut sum: HashMap<i32, u64> = HashMap::new();
+    for &(pid, mem) in rows {
+        *sum.entry(responsible(pid)).or_default() += mem;
+    }
+    sum.into_iter().collect()
+}
+
+/// `responsibility_get_pid_responsible_for_pid` (private libsystem symbol Stats
+/// uses for the same grouping); the pid itself when unavailable.
+fn responsible_pid(pid: i32) -> i32 {
+    type F = unsafe extern "C" fn(i32) -> i32;
+    static SYM: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    let f = *SYM.get_or_init(|| unsafe { libc::dlsym(libc::RTLD_DEFAULT, c"responsibility_get_pid_responsible_for_pid".as_ptr()) as usize });
+    if f == 0 {
+        return pid;
+    }
+    let r = unsafe { std::mem::transmute::<usize, F>(f)(pid) };
+    if r > 0 { r } else { pid }
+}
+
 impl ProcCollector {
     pub fn new() -> Self {
         ProcCollector { prev: HashMap::new(), t0: None, ns_per_tick: ffi::timebase() }
@@ -54,7 +77,7 @@ impl ProcCollector {
         self.t0 = None;
     }
 
-    pub fn sample(&mut self, n: usize) -> ProcSnap {
+    pub fn sample(&mut self, n: usize, combined: bool) -> ProcSnap {
         let mut pids = vec![0i32; 4096];
         let bytes = (pids.len() * 4) as i32;
         let cnt = unsafe { ffi::proc_listallpids(pids.as_mut_ptr() as *mut _, bytes) };
@@ -98,11 +121,31 @@ impl ProcCollector {
         all.sort_by(|a, b| b.1.total_cmp(&a.1));
         let top_cpu = if dt_ns > 0.0 { mk(&all[..n]) } else { vec![] };
         all.sort_by(|a, b| b.2.cmp(&a.2));
-        let top_mem = mk(&all[..n]);
+        let top_mem = if combined {
+            let mut g = combine(&all.iter().map(|a| (a.0, a.2)).collect::<Vec<_>>(), responsible_pid);
+            g.sort_by(|a, b| b.1.cmp(&a.1));
+            g.truncate(n);
+            mk(&g.iter().map(|&(p, mem)| (p, 0.0, mem, 0.0, 0.0)).collect::<Vec<_>>())
+        } else {
+            mk(&all[..n])
+        };
         // Stats: only processes with disk activity, busiest (larger of read/write) first.
         all.retain(|a| a.3 > 0.0 || a.4 > 0.0);
         all.sort_by(|a, b| b.3.max(b.4).total_cmp(&a.3.max(a.4)).then(b.3.min(b.4).total_cmp(&a.3.min(a.4))));
         let top_disk = if dt_ns > 0.0 { mk(&all[..n.min(all.len())]) } else { vec![] };
         ProcSnap { top_cpu, top_mem, top_disk }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn combined_groups_helpers_under_their_app() {
+        // 10 = Safari, 11/12 its helpers; 20 stands alone.
+        let resp = |p: i32| if p == 11 || p == 12 { 10 } else { p };
+        let mut got = combine(&[(11, 300), (20, 500), (10, 100), (12, 200)], resp);
+        got.sort();
+        assert_eq!(got, vec![(10, 600), (20, 500)]);
     }
 }

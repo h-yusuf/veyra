@@ -93,6 +93,12 @@ pub enum Ctl {
     Section(&'static str),
     /// One checkbox per sensor / device for a string-list pref.
     Pick(&'static str),
+    /// Stats sliderView: 1–100 %.
+    Slider(&'static str),
+    /// Stats StepperInput: 1–1023 plus a size unit popup (value key, unit key).
+    Stepper(&'static str, &'static str),
+    /// Stats KeyboardShartcutView.
+    Shortcut(&'static str),
     FanNote,
     Diag,
     About,
@@ -109,7 +115,26 @@ pub struct Row {
 const IV_FAST: &[(&str, i32)] = &[("0.5 s", 500), ("1 s", 1000), ("2 s", 2000), ("3 s", 3000), ("5 s", 5000), ("10 s", 10000)];
 const IV_SLOW: &[(&str, i32)] = &[("1 s", 1000), ("2 s", 2000), ("5 s", 5000), ("10 s", 10000), ("30 s", 30000), ("1 min", 60000)];
 const IV_VSLOW: &[(&str, i32)] = &[("10 s", 10000), ("30 s", 30000), ("1 min", 60000), ("2 min", 120000), ("5 min", 300000)];
-const TOP: &[(&str, i32)] = &[("Off", 0), ("3", 3), ("5", 5), ("8", 8)];
+/// Stats NumbersOfProcesses.
+const TOP: &[(&str, i32)] = &[("0", 0), ("3", 3), ("5", 5), ("8", 8), ("10", 10), ("15", 15)];
+/// Stats ReaderUpdateIntervals.
+const IV_STATS: &[(&str, i32)] = &[
+    ("1 sec", 1000),
+    ("2 sec", 2000),
+    ("3 sec", 3000),
+    ("5 sec", 5000),
+    ("10 sec", 10000),
+    ("15 sec", 15000),
+    ("30 sec", 30000),
+    ("60 sec", 60000),
+];
+/// Stats LineChartHistory.
+const HISTORY: &[(&str, i32)] = &[("1 minute", 60), ("2 minutes", 120), ("3 minutes", 180), ("5 minutes", 300), ("10 minutes", 600)];
+/// Stats Scale.allCases (separators dropped).
+const SCALE: &[(&str, i32)] = &[("None", 0), ("Linear", 1), ("Square", 2), ("Cube", 3), ("Logarithmic", 4), ("Fixed scale", 5)];
+/// Stats SizeUnit.allCases (power of 1000).
+const SIZE_UNITS: &[(&str, i32)] = &[("Bytes", 0), ("KB", 1), ("MB", 2), ("GB", 3), ("TB", 4)];
+const COLORS: &[(&str, i32)] = super::panel::COLORS;
 
 pub const ROWS: &[Row] = &[
     Row { pane: GENERAL, tab: Tab::Module, label: "Launch at login", ctl: Ctl::LaunchAtLogin },
@@ -130,30 +155,96 @@ pub const ROWS: &[Row] = &[
     Row { pane: GENERAL, tab: Tab::Module, label: "Veyra", ctl: Ctl::Quit },
     Row { pane: CPU, tab: Tab::Module, label: "Per-core bars", ctl: Ctl::Toggle("cpu.percore") },
     Row { pane: CPU, tab: Tab::Module, label: "Update interval", ctl: Ctl::Choice("cpu.interval", IV_FAST) },
+    Row { pane: CPU, tab: Tab::Module, label: "Update interval for top processes", ctl: Ctl::Choice("cpu.top_interval", IV_STATS) },
+    Row { pane: CPU, tab: Tab::Module, label: "", ctl: Ctl::Section("") },
     Row { pane: CPU, tab: Tab::Module, label: "Number of top processes", ctl: Ctl::Choice("cpu.top", TOP) },
     Row { pane: CPU, tab: Tab::Module, label: "", ctl: Ctl::Note("Frequency is not exposed by public macOS interfaces on Apple Silicon and is shown as not available.") },
+    Row { pane: CPU, tab: Tab::Popup, label: "Keyboard shortcut", ctl: Ctl::Shortcut("cpu.shortcut") },
+    Row { pane: CPU, tab: Tab::Popup, label: "", ctl: Ctl::Section("") },
+    Row { pane: CPU, tab: Tab::Popup, label: "System color", ctl: Ctl::Choice("cpu.color_system", COLORS) },
+    Row { pane: CPU, tab: Tab::Popup, label: "User color", ctl: Ctl::Choice("cpu.color_user", COLORS) },
+    Row { pane: CPU, tab: Tab::Popup, label: "Idle color", ctl: Ctl::Choice("cpu.color_idle", COLORS) },
+    Row { pane: CPU, tab: Tab::Popup, label: "", ctl: Ctl::Section("") },
+    Row { pane: CPU, tab: Tab::Popup, label: "Efficiency cores color", ctl: Ctl::Choice("cpu.color_ecores", COLORS) },
+    Row { pane: CPU, tab: Tab::Popup, label: "Performance cores color", ctl: Ctl::Choice("cpu.color_pcores", COLORS) },
+    Row { pane: CPU, tab: Tab::Popup, label: "", ctl: Ctl::Section("") },
+    Row { pane: CPU, tab: Tab::Popup, label: "Chart color", ctl: Ctl::Choice("cpu.chart_color", COLORS) },
+    Row { pane: CPU, tab: Tab::Popup, label: "Chart history", ctl: Ctl::Choice("cpu.chart_history", HISTORY) },
+    Row { pane: CPU, tab: Tab::Popup, label: "Main chart scaling", ctl: Ctl::Choice("cpu.chart_scale", SCALE) },
+    Row { pane: CPU, tab: Tab::Popup, label: "Scale value", ctl: Ctl::Slider("cpu.chart_fixed") },
     Row { pane: GPU, tab: Tab::Module, label: "Update interval", ctl: Ctl::Choice("gpu.interval", IV_FAST) },
+    Row { pane: GPU, tab: Tab::Popup, label: "Keyboard shortcut", ctl: Ctl::Shortcut("gpu.shortcut") },
     Row { pane: RAM, tab: Tab::Module, label: "Value", ctl: Ctl::Choice("memory.value", &[("Used %", 0), ("Used GB", 1), ("Pressure %", 2)]) },
     Row { pane: RAM, tab: Tab::Module, label: "Update interval", ctl: Ctl::Choice("memory.interval", IV_FAST) },
+    Row { pane: RAM, tab: Tab::Module, label: "Update interval for top processes", ctl: Ctl::Choice("memory.top_interval", IV_STATS) },
+    Row { pane: RAM, tab: Tab::Module, label: "", ctl: Ctl::Section("") },
+    Row { pane: RAM, tab: Tab::Module, label: "Combined processes", ctl: Ctl::Toggle("memory.combined") },
     Row { pane: RAM, tab: Tab::Module, label: "Number of top processes", ctl: Ctl::Choice("memory.top", TOP) },
+    Row { pane: RAM, tab: Tab::Popup, label: "Keyboard shortcut", ctl: Ctl::Shortcut("memory.shortcut") },
+    Row { pane: RAM, tab: Tab::Popup, label: "", ctl: Ctl::Section("") },
+    Row { pane: RAM, tab: Tab::Popup, label: "App color", ctl: Ctl::Choice("memory.color_app", COLORS) },
+    Row { pane: RAM, tab: Tab::Popup, label: "Wired color", ctl: Ctl::Choice("memory.color_wired", COLORS) },
+    Row { pane: RAM, tab: Tab::Popup, label: "Compressed color", ctl: Ctl::Choice("memory.color_compressed", COLORS) },
+    Row { pane: RAM, tab: Tab::Popup, label: "Free color", ctl: Ctl::Choice("memory.color_free", COLORS) },
+    Row { pane: RAM, tab: Tab::Popup, label: "", ctl: Ctl::Section("") },
+    Row { pane: RAM, tab: Tab::Popup, label: "Chart color", ctl: Ctl::Choice("memory.chart_color", COLORS) },
+    Row { pane: RAM, tab: Tab::Popup, label: "Chart history", ctl: Ctl::Choice("memory.chart_history", HISTORY) },
+    Row { pane: RAM, tab: Tab::Popup, label: "Main chart scaling", ctl: Ctl::Choice("memory.chart_scale", SCALE) },
+    Row { pane: RAM, tab: Tab::Popup, label: "Scale value", ctl: Ctl::Slider("memory.chart_fixed") },
+    Row { pane: NETWORK, tab: Tab::Module, label: "Update interval", ctl: Ctl::Choice("network.interval", IV_FAST) },
     Row { pane: NETWORK, tab: Tab::Module, label: "Number of top processes", ctl: Ctl::Choice("network.top", TOP) },
     Row { pane: NETWORK, tab: Tab::Module, label: "", ctl: Ctl::Section("") },
-    Row { pane: NETWORK, tab: Tab::Module, label: "Units", ctl: Ctl::Choice("network.units", &[("Bytes (MB/s)", 0), ("Bits (Mb/s)", 1)]) },
+    Row { pane: NETWORK, tab: Tab::Module, label: "Base", ctl: Ctl::Choice("network.units", &[("Bit", 1), ("Byte", 0)]) },
     Row { pane: NETWORK, tab: Tab::Module, label: "Public IP", ctl: Ctl::Toggle("network.publicip") },
+    Row { pane: NETWORK, tab: Tab::Module, label: "Auto-refresh public IP address", ctl: Ctl::Choice("network.ip_refresh", &[("Never", 0), ("Every hour", 1), ("Every 12 hours", 12), ("Every 24 hours", 24)]) },
     Row { pane: NETWORK, tab: Tab::Module, label: "", ctl: Ctl::Section("") },
     Row { pane: NETWORK, tab: Tab::Module, label: "Internet check", ctl: Ctl::Toggle("network.check") },
-    Row { pane: NETWORK, tab: Tab::Module, label: "Update interval", ctl: Ctl::Choice("network.interval", IV_FAST) },
-    Row { pane: NETWORK, tab: Tab::Module, label: "", ctl: Ctl::Note("The active interface is detected automatically. macOS hides the Wi-Fi name unless Location access is granted. Internet check opens one TCP connection to 1.1.1.1 (no data sent) every 5 s, every second while the popover is open. Public IP asks ipinfo.io every 10 minutes. Per-app traffic uses macOS nettop only while the Network popover is open.") },
+    Row { pane: NETWORK, tab: Tab::Module, label: "Update interval", ctl: Ctl::Choice("network.check_interval", IV_STATS) },
+    Row { pane: NETWORK, tab: Tab::Module, label: "", ctl: Ctl::Note("The active interface is detected automatically. macOS hides the Wi-Fi name unless Location access is granted. Internet check opens one TCP connection to 1.1.1.1 (no data sent) at its update interval, at most every network interval while the popover is open. Public IP asks ipinfo.io when the local address changes and at the auto-refresh interval. Per-app traffic uses macOS nettop only while the Network popover is open.") },
+    Row { pane: NETWORK, tab: Tab::Popup, label: "Keyboard shortcut", ctl: Ctl::Shortcut("network.shortcut") },
+    Row { pane: NETWORK, tab: Tab::Popup, label: "", ctl: Ctl::Section("") },
+    Row { pane: NETWORK, tab: Tab::Popup, label: "Color of download", ctl: Ctl::Choice("network.color_download", COLORS) },
+    Row { pane: NETWORK, tab: Tab::Popup, label: "Color of upload", ctl: Ctl::Choice("network.color_upload", COLORS) },
+    Row { pane: NETWORK, tab: Tab::Popup, label: "", ctl: Ctl::Section("") },
+    Row { pane: NETWORK, tab: Tab::Popup, label: "Reverse order", ctl: Ctl::Toggle("network.reverse") },
+    Row { pane: NETWORK, tab: Tab::Popup, label: "", ctl: Ctl::Section("") },
+    Row { pane: NETWORK, tab: Tab::Popup, label: "Chart history", ctl: Ctl::Choice("network.chart_history", HISTORY) },
+    Row { pane: NETWORK, tab: Tab::Popup, label: "Main chart scaling", ctl: Ctl::Choice("network.chart_scale", SCALE) },
+    Row { pane: NETWORK, tab: Tab::Popup, label: "Scale value", ctl: Ctl::Stepper("network.chart_fixed", "network.chart_fixed_unit") },
+    Row { pane: NETWORK, tab: Tab::Popup, label: "", ctl: Ctl::Section("") },
+    Row { pane: NETWORK, tab: Tab::Popup, label: "Public IP", ctl: Ctl::Toggle("network.publicip") },
+    Row { pane: NETWORK, tab: Tab::Popup, label: "Show country code instead of emoji", ctl: Ctl::Toggle("network.countrycode") },
     Row { pane: DISK, tab: Tab::Module, label: "Update interval", ctl: Ctl::Choice("storage.interval", IV_SLOW) },
+    Row { pane: DISK, tab: Tab::Module, label: "", ctl: Ctl::Section("") },
     Row { pane: DISK, tab: Tab::Module, label: "Number of top processes", ctl: Ctl::Choice("storage.top", TOP) },
+    Row { pane: DISK, tab: Tab::Module, label: "", ctl: Ctl::Section("") },
+    Row { pane: DISK, tab: Tab::Module, label: "Show removable disks", ctl: Ctl::Toggle("storage.removable") },
+    Row { pane: DISK, tab: Tab::Module, label: "", ctl: Ctl::Section("SMART") },
+    Row { pane: DISK, tab: Tab::Module, label: "SMART", ctl: Ctl::Toggle("storage.smart") },
+    Row { pane: DISK, tab: Tab::Module, label: "Update interval", ctl: Ctl::Choice("storage.smart_interval", IV_STATS) },
+    Row { pane: DISK, tab: Tab::Popup, label: "Keyboard shortcut", ctl: Ctl::Shortcut("storage.shortcut") },
+    Row { pane: DISK, tab: Tab::Popup, label: "", ctl: Ctl::Section("") },
+    Row { pane: DISK, tab: Tab::Popup, label: "Main color", ctl: Ctl::Choice("storage.color_main", COLORS) },
+    Row { pane: DISK, tab: Tab::Popup, label: "Write color", ctl: Ctl::Choice("storage.color_write", COLORS) },
+    Row { pane: DISK, tab: Tab::Popup, label: "Read color", ctl: Ctl::Choice("storage.color_read", COLORS) },
+    Row { pane: DISK, tab: Tab::Popup, label: "", ctl: Ctl::Section("") },
+    Row { pane: DISK, tab: Tab::Popup, label: "Chart history", ctl: Ctl::Choice("storage.chart_history", HISTORY) },
+    Row { pane: DISK, tab: Tab::Popup, label: "Reverse order", ctl: Ctl::Toggle("storage.reverse") },
     Row { pane: BATTERY, tab: Tab::Module, label: "Update interval", ctl: Ctl::Choice("battery.interval", IV_SLOW) },
+    Row { pane: BATTERY, tab: Tab::Module, label: "", ctl: Ctl::Section("") },
+    Row { pane: BATTERY, tab: Tab::Module, label: "Time format", ctl: Ctl::Choice("battery.timeformat", &[("Short", 0), ("Long", 1)]) },
+    Row { pane: BATTERY, tab: Tab::Popup, label: "Keyboard shortcut", ctl: Ctl::Shortcut("battery.shortcut") },
     Row { pane: SENSORS, tab: Tab::Module, label: "Menu bar shows", ctl: Ctl::Choice("sensors.source", &[("CPU average", 0), ("CPU hottest", 1), ("GPU", 2), ("Battery", 3), ("SSD", 4)]) },
     Row { pane: SENSORS, tab: Tab::Module, label: "Temperature unit", ctl: Ctl::Choice("sensors.unit", &[("Celsius", 0), ("Fahrenheit", 1)]) },
     Row { pane: SENSORS, tab: Tab::Module, label: "Update interval", ctl: Ctl::Choice("sensors.interval", IV_SLOW) },
     Row { pane: SENSORS, tab: Tab::Module, label: "Show fans", ctl: Ctl::FanNote },
     Row { pane: SENSORS, tab: Tab::Module, label: "", ctl: Ctl::Section("") },
+    Row { pane: SENSORS, tab: Tab::Module, label: "Show unknown sensors", ctl: Ctl::Toggle("sensors.unknown") },
     Row { pane: SENSORS, tab: Tab::Module, label: "Stack widget", ctl: Ctl::Pick("sensors.list") },
     Row { pane: SENSORS, tab: Tab::Module, label: "", ctl: Ctl::Note("Only sensors this Mac actually reports are listed. Nothing is estimated.") },
+    Row { pane: SENSORS, tab: Tab::Popup, label: "Keyboard shortcut", ctl: Ctl::Shortcut("sensors.shortcut") },
+    Row { pane: SENSORS, tab: Tab::Popup, label: "", ctl: Ctl::Section("") },
+    Row { pane: SENSORS, tab: Tab::Popup, label: "Fan value", ctl: Ctl::Choice("sensors.popup_fanvalue", &[("RPM", 0), ("Percentage", 1)]) },
     Row { pane: BLUETOOTH, tab: Tab::Module, label: "Update interval", ctl: Ctl::Choice("bluetooth.interval", IV_VSLOW) },
     Row { pane: BLUETOOTH, tab: Tab::Module, label: "Stack widget", ctl: Ctl::Pick("bluetooth.list") },
     Row { pane: BLUETOOTH, tab: Tab::Module, label: "", ctl: Ctl::Note("Off by default to save energy. macOS asks for Bluetooth permission the first time.") },
@@ -202,7 +293,7 @@ fn diag_text() -> String {
         format::bytes(d.app_mem),
         d.wakeups,
         if d.low_power { "On (intervals doubled)" } else { "Off" },
-        if d.paused { "Paused (sleep)" } else { "Running" },
+        if d.paused { "Paused" } else { "Running" },
     );
     s.push_str("Collector     State     Avg time   Samples\n");
     for (i, c) in COLLS.iter().enumerate() {
@@ -251,6 +342,8 @@ pub struct SetIvars {
     tab: Cell<Tab>,
     /// Live module overview (the popover panel at pane width).
     panel: RefCell<Option<Retained<PanelView>>>,
+    /// Sidebar footer Pause/Resume button.
+    pause_btn: RefCell<Option<Retained<NSButton>>>,
 }
 
 define_class!(
@@ -393,6 +486,7 @@ define_class!(
                 _ => return,
             };
             set_pref(key, (s.state() == 1) as i32, self.mtm());
+            reload_if_dependent(key);
         }
 
         #[unsafe(method(choose:))]
@@ -400,7 +494,63 @@ define_class!(
             if let Some(Row { ctl: Ctl::Choice(k, opts), .. }) = ROWS.get(s.tag() as usize) {
                 if let Some((_, v)) = opts.get(s.indexOfSelectedItem().max(0) as usize) {
                     set_pref(k, *v, self.mtm());
+                    reload_if_dependent(k);
                 }
+            }
+        }
+
+        #[unsafe(method(slide:))]
+        fn slide(&self, s: &objc2_app_kit::NSSlider) {
+            if let Some(Row { ctl: Ctl::Slider(k), .. }) = ROWS.get(s.tag() as usize) {
+                set_pref(k, s.integerValue().clamp(1, 100) as i32, self.mtm());
+                reload_pane_later(); // value label
+            }
+        }
+
+        #[unsafe(method(step:))]
+        fn step(&self, s: &objc2_app_kit::NSStepper) {
+            if let Some(Row { ctl: Ctl::Stepper(k, _), .. }) = ROWS.get(s.tag() as usize) {
+                set_pref(k, s.integerValue().clamp(1, 1023) as i32, self.mtm());
+                reload_pane_later(); // value field
+            }
+        }
+
+        #[unsafe(method(stepField:))]
+        fn step_field(&self, f: &NSTextField) {
+            if let Some(Row { ctl: Ctl::Stepper(k, _), .. }) = ROWS.get(f.tag() as usize) {
+                if let Ok(v) = f.stringValue().to_string().trim().parse::<i32>() {
+                    set_pref(k, v.clamp(1, 1023), self.mtm());
+                }
+                reload_pane_later();
+            }
+        }
+
+        #[unsafe(method(stepUnit:))]
+        fn step_unit(&self, s: &NSPopUpButton) {
+            if let Some(Row { ctl: Ctl::Stepper(_, uk), .. }) = ROWS.get(s.tag() as usize) {
+                if let Some((_, v)) = SIZE_UNITS.get(s.indexOfSelectedItem().max(0) as usize) {
+                    set_pref(uk, *v, self.mtm());
+                }
+            }
+        }
+
+        #[unsafe(method(recordShortcut:))]
+        fn record_shortcut(&self, b: &NSButton) {
+            if let Some(Row { ctl: Ctl::Shortcut(k), .. }) = ROWS.get(b.tag() as usize) {
+                super::hotkey::toggle_record(k, b);
+            }
+        }
+
+        #[unsafe(method(togglePause:))]
+        fn toggle_pause(&self, _s: Option<&AnyObject>) {
+            let on = prefs::lock().on("general.pause");
+            set_pref("general.pause", !on as i32, self.mtm());
+        }
+
+        #[unsafe(method(reportBug:))]
+        fn report_bug(&self, _s: Option<&AnyObject>) {
+            if let Some(url) = objc2_foundation::NSURL::URLWithString(&ns("https://github.com/h-yusuf/veyra/issues/new")) {
+                objc2_app_kit::NSWorkspace::sharedWorkspace().openURL(&url);
             }
         }
 
@@ -482,8 +632,71 @@ fn set_pref(k: &str, v: i32, mtm: MainThreadMarker) {
     menubar::apply_prefs(mtm);
 }
 
+/// Rows another option shows or hides (Stats setRowVisibility), or lists it filters.
+fn reload_if_dependent(k: &str) {
+    if k.ends_with(".chart_scale") || k == "network.publicip" || k == "sensors.unknown" {
+        reload_pane_later();
+    }
+}
+
+/// Stats hides "Scale value" unless the scaling is "Fixed scale", and the
+/// public IP refresh unless Public IP is on.
+fn hidden(row: &Row, p: &prefs::Prefs) -> bool {
+    match row.ctl {
+        Ctl::Slider(k) | Ctl::Stepper(k, _) => p.get(&k.replace("chart_fixed", "chart_scale")) != super::panel::SCALE_FIXED,
+        Ctl::Choice("network.ip_refresh", _) => !p.on("network.publicip"),
+        Ctl::Choice("sensors.popup_fanvalue", _) => engine::state().sensors.fan_count == 0,
+        _ => false,
+    }
+}
+
 thread_local! {
     static SETTINGS: RefCell<Option<Retained<Settings>>> = const { RefCell::new(None) };
+    /// Status item shown while paused (Stats shows its app icon), opens Settings.
+    static PAUSE_ITEM: RefCell<Option<Retained<objc2_app_kit::NSStatusItem>>> = const { RefCell::new(None) };
+}
+
+fn pause_look(paused: bool) -> (&'static str, &'static str) {
+    if paused { ("play.fill", "Resume Veyra") } else { ("pause.fill", "Pause Veyra") }
+}
+
+/// Called whenever preferences apply: global shortcuts and the paused state.
+pub fn apply_extras(mtm: MainThreadMarker) {
+    super::hotkey::sync();
+    let paused = prefs::lock().on("general.pause");
+    PAUSE_ITEM.with(|it| {
+        let mut it = it.borrow_mut();
+        if paused && it.is_none() {
+            let item = objc2_app_kit::NSStatusBar::systemStatusBar().statusItemWithLength(unsafe { objc2_app_kit::NSSquareStatusItemLength });
+            let target = menubar::UI.with(|u| u.borrow().as_ref().map(|u| u.target.clone()));
+            if let (Some(b), Some(t)) = (item.button(mtm), target) {
+                let img = NSApplication::sharedApplication(mtm).applicationIconImage();
+                if let Some(img) = img {
+                    let img = objc2_foundation::NSCopying::copy(&*img);
+                    img.setSize(NSSize::new(18.0, 18.0));
+                    b.setImage(Some(&img));
+                }
+                b.setToolTip(Some(&ns("Veyra is paused")));
+                let t: &AnyObject = &t;
+                unsafe {
+                    b.setTarget(Some(t));
+                    b.setAction(Some(sel!(openSettings:)));
+                }
+            }
+            *it = Some(item);
+        } else if !paused {
+            if let Some(item) = it.take() {
+                objc2_app_kit::NSStatusBar::systemStatusBar().removeStatusItem(&item);
+            }
+        }
+    });
+    SETTINGS.with(|s| {
+        if let Some(b) = s.borrow().as_ref().and_then(|s| s.ivars().pause_btn.borrow().clone()) {
+            let (sym, tip) = pause_look(paused);
+            b.setImage(NSImage::imageWithSystemSymbolName_accessibilityDescription(&ns(sym), Some(&ns(tip))).as_deref());
+            b.setToolTip(Some(&ns(tip)));
+        }
+    });
 }
 
 impl Settings {
@@ -498,6 +711,7 @@ impl Settings {
             overview: Cell::new(true),
             tab: Cell::new(Tab::Module),
             panel: RefCell::new(None),
+            pause_btn: RefCell::new(None),
         });
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
         this.build();
@@ -538,8 +752,33 @@ impl Settings {
         scroll.setDocumentView(Some(&table));
         scroll.setDrawsBackground(false);
         scroll.setHasVerticalScroller(false);
+        // Footer under the list (Stats Settings.swift makeButton): small icon buttons.
+        let paused = prefs::lock().on("general.pause");
+        let (pause_sym, pause_tip) = pause_look(paused);
+        let footer = NSStackView::new(mtm);
+        footer.setDistribution(objc2_app_kit::NSStackViewDistribution::FillEqually);
+        footer.heightAnchor().constraintEqualToConstant(45.0).setActive(true);
+        for (sym, tip, action) in
+            [("ladybug", "Report a bug", sel!(reportBug:)), (pause_sym, pause_tip, sel!(togglePause:)), ("power", "Close application", sel!(quitApp:))]
+        {
+            let Some(img) = NSImage::imageWithSystemSymbolName_accessibilityDescription(&ns(sym), Some(&ns(tip))) else { continue };
+            let b = unsafe { NSButton::buttonWithImage_target_action(&img, Some(self), Some(action), mtm) };
+            b.setBordered(false);
+            b.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
+            b.setToolTip(Some(&ns(tip)));
+            b.widthAnchor().constraintEqualToConstant(33.0).setActive(true);
+            if action == sel!(togglePause:) {
+                *self.ivars().pause_btn.borrow_mut() = Some(b.clone());
+            }
+            footer.addArrangedSubview(&b);
+        }
+        let side_stack = NSStackView::stackViewWithViews(&objc2_foundation::NSArray::from_slice(&[view(&*scroll), view(&*footer)]), mtm);
+        side_stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
+        side_stack.setSpacing(0.0);
+        side_stack.setDistribution(objc2_app_kit::NSStackViewDistribution::Fill);
+        scroll.setContentHuggingPriority_forOrientation(1.0, objc2_app_kit::NSLayoutConstraintOrientation::Vertical);
         let side_vc = NSViewController::new(mtm);
-        side_vc.setView(&scroll);
+        side_vc.setView(&side_stack);
         let side = NSSplitViewItem::sidebarWithViewController(&side_vc);
         side.setMinimumThickness(190.0);
         side.setMaximumThickness(230.0);
@@ -620,6 +859,57 @@ impl Settings {
                     b.setAction(Some(sel!(choose:)));
                 }
                 Retained::into_super(Retained::into_super(Retained::into_super(b)))
+            }
+            Ctl::Slider(k) => {
+                let v = p.get(k).clamp(1, 100);
+                let s = unsafe {
+                    objc2_app_kit::NSSlider::sliderWithValue_minValue_maxValue_target_action(v as f64, 1.0, 100.0, Some(self), Some(sel!(slide:)), mtm)
+                };
+                s.setContinuous(false);
+                s.setTag(i as isize);
+                s.widthAnchor().constraintEqualToConstant(160.0).setActive(true);
+                let l = NSTextField::labelWithString(&ns(&format!("{v} %")), mtm);
+                let row = NSStackView::stackViewWithViews(&objc2_foundation::NSArray::from_slice(&[view(&*s), view(&*l)]), mtm);
+                Retained::into_super(row)
+            }
+            Ctl::Stepper(k, uk) => {
+                let v = p.get(k).clamp(1, 1023);
+                let f = NSTextField::textFieldWithString(&ns(&v.to_string()), mtm);
+                f.setTag(i as isize);
+                f.setAlignment(objc2_app_kit::NSTextAlignment::Right);
+                f.widthAnchor().constraintEqualToConstant(52.0).setActive(true);
+                unsafe {
+                    f.setTarget(Some(self));
+                    f.setAction(Some(sel!(stepField:)));
+                }
+                let st = objc2_app_kit::NSStepper::new(mtm);
+                st.setMinValue(1.0);
+                st.setMaxValue(1023.0);
+                st.setIntegerValue(v as isize);
+                st.setTag(i as isize);
+                unsafe {
+                    st.setTarget(Some(self));
+                    st.setAction(Some(sel!(step:)));
+                }
+                let u = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), super::draw::rect(0.0, 0.0, 80.0, 26.0), false);
+                for (label, _) in SIZE_UNITS {
+                    u.addItemWithTitle(&ns(label));
+                }
+                let cur = p.get(uk);
+                u.selectItemAtIndex(SIZE_UNITS.iter().position(|(_, x)| *x == cur).unwrap_or(0) as isize);
+                u.setTag(i as isize);
+                unsafe {
+                    u.setTarget(Some(self));
+                    u.setAction(Some(sel!(stepUnit:)));
+                }
+                let row = NSStackView::stackViewWithViews(&objc2_foundation::NSArray::from_slice(&[view(&*f), view(&*st), view(&*u)]), mtm);
+                row.setSpacing(4.0);
+                Retained::into_super(row)
+            }
+            Ctl::Shortcut(k) => {
+                drop(p);
+                let b = super::hotkey::button(k, self, sel!(recordShortcut:), i as isize, mtm);
+                Retained::into_super(Retained::into_super(b))
             }
             Ctl::LaunchAtLogin => {
                 let s = small_switch(mtm, login_enabled());
@@ -835,7 +1125,11 @@ impl Settings {
                 full(&v);
             }
         }
-        for (i, row) in ROWS.iter().enumerate().filter(|(_, r)| r.pane == idx && (module.is_none() || r.tab == tab)) {
+        let p = prefs::lock();
+        let rows: Vec<(usize, &Row)> =
+            ROWS.iter().enumerate().filter(|(_, r)| r.pane == idx && (module.is_none() || r.tab == tab) && !hidden(r, &p)).collect();
+        drop(p);
+        for (i, row) in rows {
             let Some(ctl) = self.control_for(i, row) else { continue };
             match row.ctl {
                 _ if !row.label.is_empty() => group.push(line(row.label, &ctl, mtm)),
@@ -966,7 +1260,7 @@ fn display_text(mtm: MainThreadMarker) -> String {
 }
 
 /// "2 days, 20 hours" since kern.boottime.
-fn uptime_text() -> String {
+pub fn uptime_text() -> String {
     let mut tv: libc::timeval = unsafe { std::mem::zeroed() };
     let buf = unsafe { std::slice::from_raw_parts_mut(&mut tv as *mut _ as *mut u8, std::mem::size_of::<libc::timeval>()) };
     if crate::ffi::sysctl_raw("kern.boottime", buf).is_none() {
@@ -978,6 +1272,9 @@ fn uptime_text() -> String {
     let plural = |n: i64, u: &str| format!("{n} {u}{}", if n == 1 { "" } else { "s" });
     if d > 0 {
         format!("{}, {}", plural(d, "day"), plural(h, "hour"))
+    } else if h == 0 {
+        // DateComponentsFormatter (Stats) drops the leading zero unit.
+        plural(m, "minute")
     } else {
         format!("{}, {}", plural(h, "hour"), plural(m, "minute"))
     }
@@ -988,7 +1285,8 @@ fn uptime_text() -> String {
 fn pick_items(key: &str) -> (Vec<(String, String)>, bool) {
     let st = engine::state();
     if key == "sensors.list" {
-        (st.sensors.temps.iter().map(|s| (s.key.clone(), format!("{} {}", s.group.title(), s.key))).collect(), true)
+        let unknown = prefs::lock().on("sensors.unknown");
+        (st.sensors.temps.iter().filter(|s| unknown || s.group != crate::collect::sensors::Group::Other).map(|s| (s.key.clone(), format!("{} {}", s.group.title(), s.key))).collect(), true)
     } else {
         (st.bt.devices.iter().map(|d| (d.name.clone(), d.name.clone())).collect(), prefs::lock().on("bluetooth.show"))
     }

@@ -55,6 +55,17 @@ pub fn minutes(m: i64) -> String {
     if m >= 60 { format!("{}:{:02}", m / 60, m % 60) } else { format!("0:{m:02}") }
 }
 
+/// Stats "Time format: Long" (printSecondsToHoursMinutesSeconds(short: false)): "45min", "2h", "1h 05min".
+pub fn minutes_long(m: i64) -> String {
+    let (h, m) = (m / 60, m % 60);
+    match (h, m) {
+        _ if h < 0 || m < 0 || (h == 0 && m == 0) => "n/a".into(),
+        (0, m) => format!("{m:02}min"),
+        (h, 0) => format!("{h}h"),
+        (h, m) => format!("{h}h {m:02}min"),
+    }
+}
+
 pub fn gb(b: u64) -> String {
     format!("{:.1} GB", b as f64 / 1_073_741_824.0)
 }
@@ -140,5 +151,15 @@ mod tests {
         assert_eq!(mem_size(6_463_000_000), "6.02 GB");
         assert_eq!(mem_size(1_000_000_000_000), "931.32 GB");
         assert_eq!(mem_size(1_099_511_627_776), "1 TB");
+    }
+
+    #[test]
+    fn long_time_matches_stats() {
+        // Kit/extensions.swift printSecondsToHoursMinutesSeconds(short: false)
+        assert_eq!(minutes_long(45), "45min");
+        assert_eq!(minutes_long(5), "05min");
+        assert_eq!(minutes_long(120), "2h");
+        assert_eq!(minutes_long(65), "1h 05min");
+        assert_eq!(minutes_long(0), "n/a");
     }
 }
