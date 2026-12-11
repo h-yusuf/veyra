@@ -30,9 +30,12 @@ pub enum Module {
     Sensors,
     Battery,
     Bluetooth,
+    /// No collector: the time is read when drawn (see `clock`).
+    Clock,
 }
 
-pub const MODULES: [Module; 8] = [
+pub const NMOD: usize = 9;
+pub const MODULES: [Module; NMOD] = [
     Module::Cpu,
     Module::Gpu,
     Module::Memory,
@@ -41,6 +44,7 @@ pub const MODULES: [Module; 8] = [
     Module::Sensors,
     Module::Battery,
     Module::Bluetooth,
+    Module::Clock,
 ];
 
 impl Module {
@@ -54,6 +58,7 @@ impl Module {
             Module::Sensors => "sensors",
             Module::Battery => "battery",
             Module::Bluetooth => "bluetooth",
+            Module::Clock => "clock",
         }
     }
     pub fn title(self) -> &'static str {
@@ -66,6 +71,7 @@ impl Module {
             Module::Sensors => "Sensors",
             Module::Battery => "Battery",
             Module::Bluetooth => "Bluetooth",
+            Module::Clock => "Clock",
         }
     }
     pub fn index(self) -> usize {
@@ -232,8 +238,8 @@ impl State {
 
 #[derive(Clone)]
 pub struct Control {
-    pub show: [bool; 8],
-    pub intervals_ms: [u32; 8],
+    pub show: [bool; NMOD],
+    pub intervals_ms: [u32; NMOD],
     pub popover: Option<Module>,
     /// Module whose live overview the Settings window shows.
     pub viewing: Option<Module>,

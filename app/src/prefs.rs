@@ -87,13 +87,22 @@ pub const DEFAULTS: &[(&str, i32)] = &[
     ("bluetooth.w.sensors", 1),
     ("bluetooth.w.icon", 0),
     ("bluetooth.interval", 60000),
+    // Stats Clock config.plist: module off, Stack widget on.
+    ("clock.show", 0),
+    ("clock.w.label", 0),
+    ("clock.w.sensors", 1),
+    ("clock.w.icon", 0),
+    // Stats ClockReader ticks every second; menubar paints only text changes.
+    ("clock.interval", 1000),
+    ("clock.calendar", 1),
+    ("clock.weeknumbers", 0),
     ("perf.history", 120),
     ("perf.diag", 0),
     ("perf.adaptive", 2),
 ];
 
-/// String-list prefs (selected sensors / devices), stored joined by US (0x1f).
-pub const LISTS: &[&str] = &["sensors.list", "bluetooth.list"];
+/// String-list prefs (selected sensors / devices, clocks), stored joined by US (0x1f).
+pub const LISTS: &[&str] = &["sensors.list", "bluetooth.list", "clock.list"];
 const SEP: char = '\u{1f}';
 
 pub struct Prefs {

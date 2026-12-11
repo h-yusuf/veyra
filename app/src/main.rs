@@ -6,6 +6,7 @@
 //!   veyra --write-iconset dir     export the app icon
 #![allow(unused_unsafe, clippy::missing_safety_doc)]
 
+mod clock;
 mod collect;
 mod engine;
 mod ffi;
@@ -44,7 +45,7 @@ fn main() {
     prefs::init(if test { None } else { Some(prefs::default_path()) });
     if test {
         let mut p = prefs::lock();
-        for k in ["cpu", "gpu", "memory", "network", "storage", "sensors", "battery"] {
+        for k in ["cpu", "gpu", "memory", "network", "storage", "sensors", "battery", "clock"] {
             p.set(&format!("{k}.show"), 1);
         }
         p.set("perf.diag", 1);

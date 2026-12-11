@@ -29,8 +29,8 @@ fn after(secs: f64, f: impl Fn() + 'static) {
     unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(secs, false, &block) };
 }
 
-fn preview_modules(has_battery: bool) -> [Module; 5] {
-    [Module::Cpu, Module::Memory, Module::Storage, Module::Network, if has_battery { Module::Battery } else { Module::Sensors }]
+fn preview_modules(has_battery: bool) -> [Module; 6] {
+    [Module::Cpu, Module::Memory, Module::Storage, Module::Network, if has_battery { Module::Battery } else { Module::Sensors }, Module::Clock]
 }
 
 define_class!(
@@ -292,6 +292,20 @@ pub fn self_test(mtm: MainThreadMarker, path: PathBuf) {
                 passed: expected > 0 && drawn.len() == expected && heights.iter().all(|h| *h > 150.0),
                 detail: format!("menu bar widgets drawn: {}; popover heights {:?}", drawn.join(", "), heights.iter().map(|h| *h as i32).collect::<Vec<_>>()),
             });
+        }
+
+        // clock: the menu bar Clock shows the local time the formatter gives now.
+        {
+            let now = crate::clock::now_unix();
+            let p = prefs::lock();
+            let local = crate::clock::list(&p)[0].clone();
+            let text = match glyph::widget(Module::Clock, Widget::Sensors, &engine::state(), &p) {
+                Some(glyph::Glyph::Stack(v)) => v.first().map(|x| x.1.clone()).unwrap_or_default(),
+                _ => String::new(),
+            };
+            let drawn = UI.with(|u| u.borrow().as_ref().and_then(|u| u.items[Module::Clock.index()].button(mtm)).and_then(|b| b.image()).is_some_and(|i| i.size().width > 4.0));
+            let ok = drawn && (text == local.formatted(now) || text == local.formatted(now - 1.0));
+            steps.push(Step { step: "clock", passed: ok, detail: format!("Clock item drawn: {drawn}; widget shows \"{text}\" ({})", local.format) });
         }
 
         // sensors: either real readings or correctly reported as unsupported (never invented).

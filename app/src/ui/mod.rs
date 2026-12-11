@@ -1,5 +1,6 @@
 //! Presentation layer (AppKit). Reads engine snapshots; never touches hardware.
 pub mod checks;
+pub mod clock_settings;
 pub mod draw;
 pub mod glyph;
 pub mod icon;
