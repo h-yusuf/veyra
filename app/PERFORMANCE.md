@@ -92,7 +92,7 @@ Per-collector cost (from the built-in diagnostics, average per sample):
 | Volumes | ~1–4 ms | 5 s |
 | Sensors | ~13 ms (≈45 classified SMC keys) | 5 s |
 | Battery | ~0.9 ms | 30 s |
-| Processes (popover open only) | ~3 ms | 2 s |
+| Processes (popover open only) | ~3 ms | 1 s (CPU/RAM top-process interval) |
 
 So sampling everything costs well under 0.5 % CPU. **The remaining cost is
 macOS redrawing menu bar items**: on macOS 26+ every status item change makes

@@ -8,7 +8,6 @@ use crate::engine::{self, Module};
 use crate::prefs;
 use crate::widgets::{self, Kind, Widget};
 use objc2::rc::Retained;
-use objc2::runtime::AnyObject;
 use objc2::{define_class, msg_send, sel, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSAppearance, NSAppearanceNameAqua, NSColor, NSFont, NSImageView, NSLayoutAttribute, NSMenuItem, NSPopUpButton, NSStackView, NSSwitch,
@@ -60,6 +59,15 @@ thread_local! {
 
 fn target(mtm: MainThreadMarker) -> Retained<Target> {
     TARGET.with(|t| t.borrow_mut().get_or_insert_with(|| unsafe { msg_send![Target::alloc(mtm), init] }).clone())
+}
+
+/// Opaque CGColorRef, typed so objc2's debug encoding check accepts `-CGColor`.
+#[repr(C)]
+struct CGColor {
+    _p: [u8; 0],
+}
+unsafe impl objc2::encode::RefEncode for CGColor {
+    const ENCODING_REF: objc2::encode::Encoding = objc2::encode::Encoding::Pointer(&objc2::encode::Encoding::Struct("CGColor", &[]));
 }
 
 fn ns(s: &str) -> Retained<NSString> {
@@ -170,7 +178,7 @@ fn header(m: Module, w: Widget, mtm: MainThreadMarker) -> Retained<NSView> {
     tile.setWantsLayer(true);
     if let Some(layer) = tile.layer() {
         let white = NSColor::whiteColor();
-        let cg: *mut AnyObject = unsafe { msg_send![&*white, CGColor] };
+        let cg: *const CGColor = unsafe { msg_send![&*white, CGColor] };
         let _: () = unsafe { msg_send![&*layer, setBackgroundColor: cg] };
         let _: () = unsafe { msg_send![&*layer, setCornerRadius: 2.0f64] };
     }

@@ -187,9 +187,11 @@ pub fn set_fast(f: bool) {
 pub fn control_from(p: &Prefs, fast: bool) -> Control {
     let mut show = [false; NMOD];
     let mut intervals_ms = [1000; NMOD];
+    let stopped = p.on("general.pause");
     for m in MODULES {
         // No active widget → hidden, so it stops sampling too (the pref stays on).
-        show[m.index()] = p.on(&format!("{}.show", m.key())) && !widgets::active(m, p).is_empty();
+        // Paused (Stats): every module is disabled.
+        show[m.index()] = p.on(&format!("{}.show", m.key())) && !widgets::active(m, p).is_empty() && !stopped;
         intervals_ms[m.index()] = p.get(&format!("{}.interval", m.key())).max(250) as u32;
     }
     Control {
@@ -202,8 +204,24 @@ pub fn control_from(p: &Prefs, fast: bool) -> Control {
         net_top: p.get("network.top").max(0) as usize,
         net_check: p.on("network.check"),
         public_ip: p.on("network.publicip"),
-        history: p.get("perf.history").clamp(10, 3600) as usize,
+        // Popup "Chart history" can ask for more points than "History length".
+        history: ["perf.history", "cpu.chart_history", "memory.chart_history", "network.chart_history", "storage.chart_history"]
+            .iter()
+            .map(|k| p.get(k))
+            .max()
+            .unwrap_or(120)
+            .clamp(10, 3600) as usize,
         paused: false,
+        stopped,
+        top_ms: MODULES.map(|m| match m {
+            Module::Cpu | Module::Memory => p.get(&format!("{}.top_interval", m.key())).max(0) as u32,
+            _ => 0,
+        }),
+        combined: p.on("memory.combined"),
+        smart: p.on("storage.smart"),
+        smart_ms: p.get("storage.smart_interval").max(1000) as u32,
+        check_ms: p.get("network.check_interval").max(1000) as u32,
+        ip_refresh_h: p.get("network.ip_refresh").max(0) as u32,
         lowpower_reduce: p.on("general.lowpower"),
         fast,
         gen: 0,
@@ -366,6 +384,7 @@ pub fn apply_prefs(mtm: MainThreadMarker) {
         t.setTolerance(secs * 0.2);
         u.timer = Some(t);
     });
+    super::settings::apply_extras(mtm);
     refresh(true);
     schedule_clock();
 }

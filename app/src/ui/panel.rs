@@ -89,12 +89,15 @@ impl P {
         }
     }
     fn bar(&mut self, frac: f32, level: Level, h: f64) {
+        self.bar_color(frac, &draw::level_fill(level), h);
+    }
+    fn bar_color(&mut self, frac: f32, color: &NSColor, h: f64) {
         if self.draw {
             let r = rect(PAD, self.y, self.inner(), h);
             fill_round(r, h / 2.0, &draw::track());
             let w = r.size.width * frac.clamp(0.0, 1.0) as f64;
             if w > 0.5 {
-                fill_round(rect(PAD, self.y, w.max(h), h), h / 2.0, &draw::level_fill(level));
+                fill_round(rect(PAD, self.y, w.max(h), h), h / 2.0, color);
             }
         }
         self.y += h + 8.0;
@@ -105,56 +108,120 @@ impl P {
         }
         self.y += 17.0;
     }
-    fn cores(&mut self, label: &str, cores: &[f32], avg: Option<f32>) {
-        if cores.is_empty() {
-            return;
-        }
-        if self.draw {
-            text(label, PAD, self.y, &font(11.0, W::Regular), &draw::secondary());
-            if let Some(a) = avg {
-                text_right(&format::pct(a), self.right(), self.y, &mono(11.0, W::Regular), &draw::secondary());
-            }
-            let gap = 3.0;
-            let n = cores.len() as f64;
-            let bw = ((self.inner() - gap * (n - 1.0)) / n).min(22.0);
-            for (i, v) in cores.iter().enumerate() {
-                let x = PAD + i as f64 * (bw + gap);
-                let r = rect(x, self.y + 17.0, bw, 30.0);
-                fill_round(r, 2.5, &draw::track());
-                let h = 30.0 * v.clamp(0.0, 1.0) as f64;
-                if h > 0.5 {
-                    fill_round(rect(x, self.y + 47.0 - h, bw, h), 2.5, &draw::level_fill(usage_level(*v)));
-                }
-            }
-        }
-        self.y += 55.0;
+}
+
+/// Stats SColor.allColors (separator dropped); the value is the index.
+pub const COLORS: &[(&str, i32)] = &[
+    ("System accent", 0),
+    ("Monochrome accent", 1),
+    ("Clear", 2),
+    ("White", 3),
+    ("Black", 4),
+    ("Gray", 5),
+    ("Second gray", 6),
+    ("Dark gray", 7),
+    ("Light gray", 8),
+    ("Red", 9),
+    ("Second red", 10),
+    ("Green", 11),
+    ("Second green", 12),
+    ("Blue", 13),
+    ("Second blue", 14),
+    ("Yellow", 15),
+    ("Second yellow", 16),
+    ("Orange", 17),
+    ("Second orange", 18),
+    ("Purple", 19),
+    ("Second purple", 20),
+    ("Brown", 21),
+    ("Second brown", 22),
+    ("Cyan", 23),
+    ("Magenta", 24),
+    ("Pink", 25),
+    ("Teal", 26),
+    ("Indigo", 27),
+];
+
+/// Colour of a COLORS index (the NSColor Stats maps each SColor to).
+pub fn scolor(i: i32) -> Retained<NSColor> {
+    match i {
+        1 => NSColor::textColor(),
+        2 => NSColor::clearColor(),
+        3 => NSColor::whiteColor(),
+        4 => NSColor::blackColor(),
+        5 => NSColor::grayColor(),
+        6 => NSColor::systemGrayColor(),
+        7 => NSColor::darkGrayColor(),
+        8 => NSColor::lightGrayColor(),
+        9 => NSColor::redColor(),
+        10 => NSColor::systemRedColor(),
+        11 => NSColor::greenColor(),
+        12 => NSColor::systemGreenColor(),
+        13 => NSColor::blueColor(),
+        14 => NSColor::systemBlueColor(),
+        15 => NSColor::yellowColor(),
+        16 => NSColor::systemYellowColor(),
+        17 => NSColor::orangeColor(),
+        18 => NSColor::systemOrangeColor(),
+        19 => NSColor::purpleColor(),
+        20 => NSColor::systemPurpleColor(),
+        21 => NSColor::brownColor(),
+        22 => NSColor::systemBrownColor(),
+        23 => NSColor::cyanColor(),
+        24 => NSColor::magentaColor(),
+        25 => NSColor::systemPinkColor(),
+        26 => NSColor::systemTealColor(),
+        27 => NSColor::systemIndigoColor(),
+        _ => NSColor::controlAccentColor(),
     }
+}
+
+fn pc(p: &Prefs, key: &str) -> Retained<NSColor> {
+    scolor(p.get(key))
+}
+
+/// Chart points of a module's popup ("Chart history").
+fn hist_n(p: &Prefs, m: &str) -> usize {
+    p.get(&format!("{m}.chart_history")).max(10) as usize
+}
+
+pub const SCALE_NONE: i32 = 0;
+pub const SCALE_FIXED: i32 = 5;
+
+/// Stats "Main chart scaling" (Kit/plugins/Charts.swift scaleValue): values ->
+/// 0..1 heights. `limit` is the fixed scale, `zero` the log baseline.
+pub fn scale_values(v: &[f32], scale: i32, limit: f64, zero: f64) -> Vec<f32> {
+    let max = v.iter().fold(0.0f64, |a, b| a.max(*b as f64));
+    let f = |x: f64| -> f64 {
+        match scale {
+            2 => x.max(0.0).sqrt(),
+            3 => x.cbrt(),
+            4 if x > 0.0 => (x / zero).ln(),
+            SCALE_FIXED => x.min(limit),
+            _ => x,
+        }
+    };
+    let top = match scale {
+        SCALE_FIXED => limit,
+        _ if max > 0.0 => f(max),
+        _ => 1.0,
+    };
+    let top = if top > 0.0 { top } else { 1.0 };
+    v.iter()
+        .map(|&x| {
+            let x = x as f64;
+            let y = match scale {
+                SCALE_NONE if x > 1.0 && max > 0.0 => x / max,
+                SCALE_NONE => x,
+                _ => f(x).max(0.0) / top,
+            };
+            y.clamp(0.0, 1.0) as f32
+        })
+        .collect()
 }
 
 fn slots(p: &Prefs) -> usize {
     p.get("perf.history").max(10) as usize
-}
-
-fn procs(pp: &mut P, list: &[crate::collect::process::Proc], by_mem: bool, n: usize) {
-    if n == 0 {
-        return;
-    }
-    pp.section(if by_mem { "Top memory" } else { "Top CPU" });
-    if list.is_empty() {
-        pp.note("Measuring…");
-        return;
-    }
-    for pr in list.iter().take(n) {
-        let v = if by_mem { format::bytes(pr.mem) } else { format!("{:.1}%", pr.cpu) };
-        let mut name = pr.name.clone();
-        let f = font(12.0, W::Regular);
-        while text_width(&name, &f) > pp.w - 2.0 * PAD - 80.0 && name.chars().count() > 4 {
-            let mut base = name.trim_end_matches('…').to_string();
-            base.pop();
-            name = format!("{}…", base.trim_end());
-        }
-        pp.kv(&name, &v);
-    }
 }
 
 impl P {
@@ -204,6 +271,36 @@ impl P {
             }
         }
         self.y += h + 6.0;
+    }
+    /// Stats ColumnChartView: one bar per core, coloured per core.
+    fn columns(&mut self, bars: &[(f32, Retained<NSColor>)]) {
+        let h = 42.0;
+        if self.draw && !bars.is_empty() {
+            let gap = 2.0;
+            let n = bars.len() as f64;
+            let bw = (self.inner() - gap * (n - 1.0)) / n;
+            for (i, (v, c)) in bars.iter().enumerate() {
+                let x = PAD + i as f64 * (bw + gap);
+                fill_round(rect(x, self.y, bw, h), 1.5, &draw::track());
+                let bh = h * v.clamp(0.0, 1.0) as f64;
+                if bh > 0.5 {
+                    fill_round(rect(x, self.y + h - bh, bw, bh), 1.5, c);
+                }
+            }
+        }
+        self.y += h + 8.0;
+    }
+    /// Stats PopupValuesBlocks: value over caption, side by side.
+    fn blocks(&mut self, items: &[(String, &str)]) {
+        if self.draw {
+            let w = self.inner() / items.len().max(1) as f64;
+            for (i, (v, caption)) in items.iter().enumerate() {
+                let cx = PAD + w * (i as f64 + 0.5);
+                draw::text_center(v, cx, self.y, &font(13.0, W::Semibold), &draw::label());
+                draw::text_center(caption, cx, self.y + 17.0, &font(9.5, W::Regular), &draw::secondary());
+            }
+        }
+        self.y += 36.0;
     }
     /// Filled history chart (Stats "Usage history").
     fn area(&mut self, values: &[f32], color: &NSColor, slots: usize, h: f64) {
@@ -308,15 +405,19 @@ fn proc_icon(path: &str) -> Retained<NSImage> {
     })
 }
 
-/// Upload above the axis (red), download below (blue), each scaled to its own peak.
-fn mirrored(pp: &mut P, up: &[f32], down: &[f32], slots: usize, bits: bool) {
+/// Stats NetworkChartView: `top` series above the axis, `bottom` below, each
+/// scaled to its own peak or as "Main chart scaling" says (`limit` for Fixed);
+/// `reverse` swaps the halves ("Reverse order").
+#[allow(clippy::too_many_arguments)]
+fn mirrored(pp: &mut P, top: (&[f32], &NSColor), bottom: (&[f32], &NSColor), reverse: bool, slots: usize, bits: bool, scale: i32, limit: f64) {
+    let (top, bottom) = if reverse { (bottom, top) } else { (top, bottom) };
     let h = 96.0;
     if pp.draw {
         let r = rect(PAD, pp.y, pp.inner(), h);
         let mid = r.origin.y + h / 2.0;
-        let up_max = up.iter().fold(0.0f32, |a, b| a.max(*b));
-        let down_max = down.iter().fold(0.0f32, |a, b| a.max(*b));
-        for (v, max, sign, color) in [(up, up_max, -1.0, draw::up_color()), (down, down_max, 1.0, draw::down_color())] {
+        let up_max = top.0.iter().fold(0.0f32, |a, b| a.max(*b));
+        let down_max = bottom.0.iter().fold(0.0f32, |a, b| a.max(*b));
+        for (v, sign, color) in [(top.0, -1.0, top.1), (bottom.0, 1.0, bottom.1)] {
             if v.len() < 2 {
                 continue;
             }
@@ -325,9 +426,8 @@ fn mirrored(pp: &mut P, up: &[f32], down: &[f32], slots: usize, bits: bool) {
             let x0 = r.origin.x + r.size.width - dx * (v.len() - 1) as f64;
             let path = objc2_app_kit::NSBezierPath::bezierPath();
             path.moveToPoint(objc2_foundation::NSPoint::new(x0, mid));
-            for (i, s) in v.iter().enumerate() {
-                let f = if max > 0.0 { (s / max) as f64 } else { 0.0 };
-                path.lineToPoint(objc2_foundation::NSPoint::new(x0 + dx * i as f64, mid + sign * f * (h / 2.0 - 2.0)));
+            for (i, f) in scale_values(v, scale, limit, 256.0).iter().enumerate() {
+                path.lineToPoint(objc2_foundation::NSPoint::new(x0 + dx * i as f64, mid + sign * *f as f64 * (h / 2.0 - 2.0)));
             }
             path.lineToPoint(objc2_foundation::NSPoint::new(r.origin.x + r.size.width, mid));
             path.closePath();
@@ -337,7 +437,7 @@ fn mirrored(pp: &mut P, up: &[f32], down: &[f32], slots: usize, bits: bool) {
             path.setLineWidth(1.0);
             path.stroke();
         }
-        fill_round(rect(PAD, mid - 0.5, pp.inner(), 1.0), 0.0, &draw::down_color());
+        fill_round(rect(PAD, mid - 0.5, pp.inner(), 1.0), 0.0, bottom.1);
         let f = font(10.0, W::Regular);
         text(&format::rate(up_max as f64, bits), PAD, r.origin.y, &f, &draw::secondary());
         text(&format::rate(down_max as f64, bits), PAD, r.origin.y + h - 13.0, &f, &draw::secondary());
@@ -348,13 +448,14 @@ fn mirrored(pp: &mut P, up: &[f32], down: &[f32], slots: usize, bits: bool) {
 fn network(pp: &mut P, st: &State, p: &Prefs, bits: bool) {
     let n = &st.net;
     let c = &st.conn;
+    let (up_c, down_c) = (pc(p, "network.color_upload"), pc(p, "network.color_download"));
     pp.title("Network");
 
     // Speeds (left) and internet status (right).
     if pp.draw {
         for (i, (rate, label, sym, color)) in [
-            (n.tx_rate, "Upload", "arrow.up", draw::up_color()),
-            (n.rx_rate, "Download", "arrow.down", draw::down_color()),
+            (n.tx_rate, "Upload", "arrow.up", up_c.clone()),
+            (n.rx_rate, "Download", "arrow.down", down_c.clone()),
         ]
         .into_iter()
         .enumerate()
@@ -396,8 +497,11 @@ fn network(pp: &mut P, st: &State, p: &Prefs, bits: bool) {
     pp.gap(100.0);
 
     pp.csection("Usage history");
-    let n_slots = slots(p);
-    mirrored(pp, &st.h.net_tx.tail(n_slots), &st.h.net_rx.tail(n_slots), n_slots, bits);
+    let n_slots = hist_n(p, "network");
+    let (tx, rx) = (st.h.net_tx.tail(n_slots), st.h.net_rx.tail(n_slots));
+    // Stats SizeUnit.toBytes: decimal units.
+    let limit = p.get("network.chart_fixed").max(1) as f64 * 1000f64.powi(p.get("network.chart_fixed_unit").clamp(0, 4));
+    mirrored(pp, (&tx, &up_c), (&rx, &down_c), p.on("network.reverse"), n_slots, bits, p.get("network.chart_scale"), limit);
 
     if p.on("network.check") {
         pp.csection("Connectivity history");
@@ -420,7 +524,7 @@ fn network(pp: &mut P, st: &State, p: &Prefs, bits: bool) {
     }
 
     pp.csection("Details");
-    for (label, v, color) in [("Total upload", n.tx_total, draw::up_color()), ("Total download", n.rx_total, draw::down_color())] {
+    for (label, v, color) in [("Total upload", n.tx_total, up_c.clone()), ("Total download", n.rx_total, down_c.clone())] {
         if pp.draw {
             fill_round(rect(PAD, pp.y + 3.0, 10.0, 10.0), 2.5, &color);
             text(label, PAD + 16.0, pp.y, &font(12.0, W::Regular), &draw::secondary());
@@ -453,6 +557,7 @@ fn network(pp: &mut P, st: &State, p: &Prefs, bits: bool) {
             Some(ip) => pp.kv(
                 "Public IP",
                 &match &c.country {
+                    Some(cc) if p.on("network.countrycode") => format!("{ip} ({cc})"),
                     Some(cc) => format!("{ip} {}", crate::collect::netextra::flag(cc)),
                     None => ip.clone(),
                 },
@@ -467,8 +572,8 @@ fn network(pp: &mut P, st: &State, p: &Prefs, bits: bool) {
         let (c1, c2) = (pp.right() - 72.0, pp.right());
         if pp.draw {
             text("Process", PAD + 22.0, pp.y, &font(11.0, W::Regular), &draw::tertiary());
-            fill_round(rect(c1 - 11.0, pp.y + 2.0, 11.0, 11.0), 3.0, &draw::down_color());
-            fill_round(rect(c2 - 11.0, pp.y + 2.0, 11.0, 11.0), 3.0, &draw::up_color());
+            fill_round(rect(c1 - 11.0, pp.y + 2.0, 11.0, 11.0), 3.0, &down_c);
+            fill_round(rect(c2 - 11.0, pp.y + 2.0, 11.0, 11.0), 3.0, &up_c);
         }
         pp.gap(20.0);
         if st.netprocs.is_empty() {
@@ -623,22 +728,55 @@ fn content(pp: &mut P, m: Module, st: &State, p: &Prefs) {
     let t = |c: f64| format::temp(c, fahrenheit);
     match m {
         Module::Cpu => {
+            // Stats Modules/CPU/popup.swift: dashboard, usage history + per-core
+            // columns, details, average load, top processes.
             let c = &st.cpu;
-            pp.header("CPU", &st.hw.chip);
-            pp.big(&format::pct(c.total), usage_level(c.total), &format!("User {} · System {}", format::pct(c.user), format::pct(c.system)));
-            pp.chart(&[(st.h.cpu.tail(slots(p)), draw::level_color(usage_level(c.total)))], slots(p), 54.0);
-            if st.hw.perf.len() == c.cores.len() && !st.hw.perf.is_empty() {
-                let pick = |want: bool| c.cores.iter().zip(&st.hw.perf).filter(|(_, p)| **p == want).map(|(v, _)| *v).collect::<Vec<_>>();
-                pp.cores(&format!("Performance cores · {}", st.hw.p_cores()), &pick(true), c.p_avg);
-                pp.cores(&format!("Efficiency cores · {}", st.hw.e_cores()), &pick(false), c.e_avg);
-            } else {
-                pp.cores(&format!("Cores · {}", c.cores.len()), &c.cores, None);
+            let (sys_c, user_c, idle_c) = (pc(p, "cpu.color_system"), pc(p, "cpu.color_user"), pc(p, "cpu.color_idle"));
+            let (e_c, p_c) = (pc(p, "cpu.color_ecores"), pc(p, "cpu.color_pcores"));
+            pp.title("CPU");
+            pp.dashboard(
+                c.total as f64,
+                &[(c.system as f64, sys_c.clone()), (c.user as f64, user_c.clone())],
+                &idle_c,
+                &[
+                    ("thermometer.variable", st.cpu_temp().map(t).unwrap_or_else(|| "n/a".into()), "Temperature"),
+                    ("waveform.path.ecg", "n/a".into(), "Frequency"),
+                    ("clock", super::settings::uptime_text(), "Uptime"),
+                ],
+            );
+            pp.csection("Usage history");
+            let n = hist_n(p, "cpu");
+            let v = scale_values(&st.h.cpu.tail(n), p.get("cpu.chart_scale"), p.get("cpu.chart_fixed").clamp(1, 100) as f64 / 100.0, 0.01);
+            pp.area(&v, &pc(p, "cpu.chart_color"), n, 70.0);
+            let typed = st.hw.perf.len() == c.cores.len() && !st.hw.perf.is_empty();
+            let bars: Vec<_> = c
+                .cores
+                .iter()
+                .enumerate()
+                .map(|(i, v)| (*v, if !typed { NSColor::systemBlueColor() } else if st.hw.perf[i] { p_c.clone() } else { e_c.clone() }))
+                .collect();
+            pp.columns(&bars);
+            pp.csection("Details");
+            pp.row(Some(&sys_c), "System", &format::pct(c.system), &draw::label());
+            pp.row(Some(&user_c), "User", &format::pct(c.user), &draw::label());
+            pp.row(Some(&idle_c.colorWithAlphaComponent(0.5)), "Idle", &format::pct(1.0 - c.total), &draw::label());
+            if let (true, Some(a)) = (typed && st.hw.e_cores() > 0, c.e_avg) {
+                pp.row(Some(&e_c), "Efficiency cores", &format::pct(a), &draw::label());
             }
-            pp.section("Details");
-            pp.kv("Load average", &format!("{:.2}  {:.2}  {:.2}", c.load[0], c.load[1], c.load[2]));
-            pp.kv_opt("Temperature", st.cpu_temp().map(t));
-            pp.kv_opt("Frequency", None);
-            procs(pp, &st.procs.top_cpu, false, p.get("cpu.top") as usize);
+            if let (true, Some(a)) = (typed && st.hw.p_cores() > 0, c.p_avg) {
+                pp.row(Some(&p_c), "Performance cores", &format::pct(a), &draw::label());
+            }
+            pp.csection("Average load");
+            pp.blocks(&[
+                (format!("{:.2}", c.load[0]), "1 minute"),
+                (format!("{:.2}", c.load[1]), "5 minutes"),
+                (format!("{:.2}", c.load[2]), "15 minutes"),
+            ]);
+            let n = p.get("cpu.top").max(0) as usize;
+            if n > 0 {
+                let rows: Vec<_> = st.procs.top_cpu.iter().take(n).map(|x| (x.name.as_str(), x.path.as_deref(), vec![format!("{:.1}%", x.cpu)])).collect();
+                proc_table(pp, &[Head::Text("Usage")], &rows);
+            }
         }
         Module::Gpu => {
             let g = &st.gpu;
@@ -663,7 +801,7 @@ fn content(pp: &mut P, m: Module, st: &State, p: &Prefs) {
             let mm = &st.mem;
             let tot = mm.total.max(1) as f64;
             let (app_c, wired_c, comp_c, free_c) =
-                (NSColor::systemBlueColor(), NSColor::systemOrangeColor(), NSColor::systemPinkColor(), NSColor::systemGrayColor());
+                (pc(p, "memory.color_app"), pc(p, "memory.color_wired"), pc(p, "memory.color_compressed"), pc(p, "memory.color_free"));
             let segs = [
                 (mm.app as f64 / tot, app_c.clone()),
                 (mm.wired as f64 / tot, wired_c.clone()),
@@ -681,7 +819,9 @@ fn content(pp: &mut P, m: Module, st: &State, p: &Prefs) {
                 ],
             );
             pp.csection("Usage history");
-            pp.area(&st.h.mem.tail(slots(p)), &app_c, slots(p), 70.0);
+            let n = hist_n(p, "memory");
+            let v = scale_values(&st.h.mem.tail(n), p.get("memory.chart_scale"), p.get("memory.chart_fixed").clamp(1, 100) as f64 / 100.0, 0.01);
+            pp.area(&v, &pc(p, "memory.chart_color"), n, 70.0);
             pp.csection("Details");
             pp.row(None, "Used", &format::mem_size(mm.used), &draw::label());
             if pp.draw {
@@ -716,9 +856,10 @@ fn content(pp: &mut P, m: Module, st: &State, p: &Prefs) {
             };
             let used = v.total.saturating_sub(v.available);
             let frac = used as f64 / v.total.max(1) as f64;
+            let (main_c, read_c, write_c) = (pc(p, "storage.color_main"), pc(p, "storage.color_read"), pc(p, "storage.color_write"));
             pp.dashboard(
                 frac,
-                &[(frac, NSColor::systemBlueColor())],
+                &[(frac, main_c.clone())],
                 &NSColor::systemGrayColor(),
                 &[
                     ("circle", format::disk_size(v.available), "Free"),
@@ -728,8 +869,9 @@ fn content(pp: &mut P, m: Module, st: &State, p: &Prefs) {
                 ],
             );
             pp.csection("Usage history");
-            let n_slots = slots(p);
-            mirrored(pp, &st.h.disk_w.tail(n_slots), &st.h.disk_r.tail(n_slots), n_slots, false);
+            let n_slots = hist_n(p, "storage");
+            let (w, r) = (st.h.disk_w.tail(n_slots), st.h.disk_r.tail(n_slots));
+            mirrored(pp, (&w, &write_c), (&r, &read_c), p.on("storage.reverse"), n_slots, false, SCALE_NONE, 1.0);
             pp.csection("Details");
             let na = |pp: &mut P, k: &str, v: Option<String>| match v {
                 Some(v) => pp.row(None, k, &v, &draw::label()),
@@ -740,9 +882,10 @@ fn content(pp: &mut P, m: Module, st: &State, p: &Prefs) {
             let temp = d.smart.map(|s| s.temperature as f64).or_else(|| st.sensors.avg(Group::Storage));
             na(pp, "Temperature", temp.map(t));
             na(pp, "Health", d.smart.map(|s| format!("{}%", s.life)));
-            if d.volumes.len() > 1 {
+            let others: Vec<_> = d.volumes[1..].iter().filter(|v| !v.removable || p.on("storage.removable")).collect();
+            if !others.is_empty() {
                 pp.csection("Disks");
-                for v in &d.volumes[1..] {
+                for v in others {
                     let used = v.total.saturating_sub(v.available);
                     let f = used as f32 / v.total.max(1) as f32;
                     if pp.draw {
@@ -756,7 +899,7 @@ fn content(pp: &mut P, m: Module, st: &State, p: &Prefs) {
                         text_right(&tag, pp.right(), pp.y + 1.0, &font(10.5, W::Regular), &draw::secondary());
                     }
                     pp.gap(18.0);
-                    pp.bar(f, usage_level(f), 6.0);
+                    pp.bar_color(f, &main_c, 6.0);
                     pp.y -= 2.0;
                     pp.note(&format!("{} free of {}", format::disk_size(v.available), format::disk_size(v.total)));
                     pp.gap(4.0);
@@ -771,7 +914,7 @@ fn content(pp: &mut P, m: Module, st: &State, p: &Prefs) {
                     .take(n)
                     .map(|x| (x.name.as_str(), x.path.as_deref(), vec![format::rate(x.read, false), format::rate(x.write, false)]))
                     .collect();
-                proc_table(pp, &[Head::Swatch(draw::down_color()), Head::Swatch(draw::up_color())], &rows);
+                proc_table(pp, &[Head::Swatch(read_c.clone()), Head::Swatch(write_c.clone())], &rows);
             }
         }
         Module::Battery => {
@@ -792,7 +935,8 @@ fn content(pp: &mut P, m: Module, st: &State, p: &Prefs) {
             };
             pp.header("Battery", state);
             let lvl = if !b.external && b.percent <= 10.0 { Level::Critical } else if !b.external && b.percent <= 20.0 { Level::Elevated } else { Level::Normal };
-            let remaining = b.minutes.map(|m| format!("{} {}", format::minutes(m), if b.charging { "until full" } else { "remaining" }));
+            let fmt = if p.get("battery.timeformat") == 1 { format::minutes_long } else { format::minutes };
+            let remaining = b.minutes.map(|m| format!("{} {}", fmt(m), if b.charging { "until full" } else { "remaining" }));
             pp.big(&format!("{:.0}%", b.percent), lvl, remaining.as_deref().unwrap_or(""));
             pp.bar((b.percent / 100.0) as f32, lvl, 6.0);
             pp.section("Power");
@@ -859,11 +1003,18 @@ fn content(pp: &mut P, m: Module, st: &State, p: &Prefs) {
                         (Some(a), Some(b)) if b > 0.0 => format!("  ({:.0}–{:.0})", a, b),
                         _ => String::new(),
                     };
-                    pp.kv(&format!("Fan {}", f.id + 1), &format!("{:.0} rpm{range}", f.rpm));
+                    // Stats Fan.percentage: value / max speed.
+                    let v = match f.max {
+                        Some(mx) if p.get("sensors.popup_fanvalue") == 1 && mx > 1.0 => format!("{:.0}%", (100.0 * f.rpm / mx).floor()),
+                        _ => format!("{:.0} rpm{range}", f.rpm),
+                    };
+                    pp.kv(&format!("Fan {}", f.id + 1), &v);
                 }
             }
-            let others: Vec<_> = s.temps.iter().filter(|x| x.group == Group::Other).collect();
-            pp.section(&format!("All sensors · {}", s.temps.len()));
+            // Stats "Show unknown sensors" (off by default).
+            let unknown = p.on("sensors.unknown");
+            let others: Vec<_> = s.temps.iter().filter(|x| unknown && x.group == Group::Other).collect();
+            pp.section(&format!("All sensors · {}", s.temps.iter().filter(|x| unknown || x.group != Group::Other).count()));
             let mut shown = s.temps.iter().filter(|x| x.group != Group::Other).take(8).collect::<Vec<_>>();
             shown.extend(others.iter().take(4));
             for x in shown {
@@ -977,5 +1128,31 @@ impl PanelView {
         self.ivars().width.set(w);
         self.setFrameSize(objc2_foundation::NSSize::new(w, paint_w(self.kind(), false, w)));
         self.setNeedsDisplay(true);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn close(a: &[f32], b: &[f32]) -> bool {
+        a.len() == b.len() && a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4)
+    }
+    #[test]
+    fn chart_scaling_matches_stats() {
+        // None: fractions as-is; values above 1 (rates) are divided by the peak.
+        assert!(close(&scale_values(&[0.2, 0.5], SCALE_NONE, 1.0, 0.01), &[0.2, 0.5]));
+        assert!(close(&scale_values(&[100.0, 400.0], SCALE_NONE, 1.0, 256.0), &[0.25, 1.0]));
+        // Linear: relative to the peak.
+        assert!(close(&scale_values(&[0.2, 0.4], 1, 1.0, 0.01), &[0.5, 1.0]));
+        // Square: sqrt(v) / sqrt(max).
+        assert!(close(&scale_values(&[0.04, 0.16], 2, 1.0, 0.01), &[0.5, 1.0]));
+        // Cube.
+        assert!(close(&scale_values(&[1.0, 8.0], 3, 1.0, 0.01), &[0.5, 1.0]));
+        // Logarithmic: ln(v/zero) / ln(max/zero), clamped at 0.
+        assert!(close(&scale_values(&[0.1, 1.0, 0.001], 4, 1.0, 0.01), &[0.5, 1.0, 0.0]));
+        // Fixed: capped at the limit.
+        assert!(close(&scale_values(&[0.25, 0.9], SCALE_FIXED, 0.5, 0.01), &[0.5, 1.0]));
+        // All zero never divides by zero.
+        assert!(close(&scale_values(&[0.0, 0.0], 1, 1.0, 0.01), &[0.0, 0.0]));
     }
 }

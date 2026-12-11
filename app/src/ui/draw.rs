@@ -226,12 +226,6 @@ pub fn level_fill(l: Level) -> Retained<NSColor> {
         Level::Critical => NSColor::systemRedColor(),
     }
 }
-pub fn down_color() -> Retained<NSColor> {
-    NSColor::systemBlueColor()
-}
-pub fn up_color() -> Retained<NSColor> {
-    NSColor::systemRedColor()
-}
 
 /// Draw an image aspect-fit and centred in `r` (flipped view coordinates).
 pub fn image_in(img: &objc2_app_kit::NSImage, r: NSRect) {
