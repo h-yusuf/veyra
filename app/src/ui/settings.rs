@@ -96,6 +96,20 @@ pub enum Ctl {
     FanNote,
     Diag,
     About,
+    /// Stats PreferencesSwitch: switch `key` plus a value control for `key.v`,
+    /// enabled only while the switch is on.
+    Alert(&'static str, Val),
+    /// One threshold popup per sensor / device, stored "id:value" in a list pref.
+    Levels(&'static str),
+}
+
+/// Value control of an `Alert` row.
+pub enum Val {
+    /// Stats StepperInput: 1..=max with a unit label ("" = none).
+    Step(i32, &'static str),
+    /// StepperInput with a unit popup stored in the given key.
+    Units(i32, &'static str, &'static [(&'static str, i32)]),
+    Pick(&'static [(&'static str, i32)]),
 }
 
 pub struct Row {
@@ -110,6 +124,15 @@ const IV_FAST: &[(&str, i32)] = &[("0.5 s", 500), ("1 s", 1000), ("2 s", 2000), 
 const IV_SLOW: &[(&str, i32)] = &[("1 s", 1000), ("2 s", 2000), ("5 s", 5000), ("10 s", 10000), ("30 s", 30000), ("1 min", 60000)];
 const IV_VSLOW: &[(&str, i32)] = &[("10 s", 10000), ("30 s", 30000), ("1 min", 60000), ("2 min", 120000), ("5 min", 300000)];
 const TOP: &[(&str, i32)] = &[("Off", 0), ("3", 3), ("5", 5), ("8", 8)];
+/// Stats notificationLevels (Kit/types.swift), in percent; 0 = Disabled.
+const LEVELS: &[(&str, i32)] = &[
+    ("Disabled", 0), ("3%", 3), ("5%", 5), ("10%", 10), ("15%", 15), ("20%", 20), ("25%", 25), ("30%", 30), ("35%", 35), ("40%", 40),
+    ("45%", 45), ("50%", 50), ("55%", 55), ("60%", 60), ("65%", 65), ("70%", 70), ("75%", 75), ("80%", 80), ("85%", 85), ("90%", 90),
+    ("95%", 95), ("97%", 97), ("100%", 100),
+];
+/// Stats Sensors temperatureList, °C.
+const TEMPS: &[i32] = &[30, 35, 40, 45, 50, 55, 60, 65, 70, 75, 80, 85, 90, 96, 100, 105, 110];
+const PCT: Val = Val::Step(100, "%");
 
 pub const ROWS: &[Row] = &[
     Row { pane: GENERAL, tab: Tab::Module, label: "Launch at login", ctl: Ctl::LaunchAtLogin },
@@ -166,6 +189,36 @@ pub const ROWS: &[Row] = &[
     Row { pane: PERFORMANCE, tab: Tab::Module, label: "", ctl: Ctl::Note("Sampling always runs at the chosen intervals and popovers always update live. Each menu bar repaint costs macOS about 17 ms of CPU, so Eco repaints only on large changes (at least every 15 s), Balanced on visible changes (at least every 5 s), Live on every change.") },
     Row { pane: PERFORMANCE, tab: Tab::Module, label: "", ctl: Ctl::Diag },
     Row { pane: ABOUT, tab: Tab::Module, label: "", ctl: Ctl::About },
+    // Notifications tab (Stats Modules/*/notifications.swift).
+    Row { pane: CPU, tab: Tab::Notifications, label: "Total load", ctl: Ctl::Alert("cpu.n.total", PCT) },
+    Row { pane: CPU, tab: Tab::Notifications, label: "System load", ctl: Ctl::Alert("cpu.n.system", PCT) },
+    Row { pane: CPU, tab: Tab::Notifications, label: "User load", ctl: Ctl::Alert("cpu.n.user", PCT) },
+    Row { pane: CPU, tab: Tab::Notifications, label: "", ctl: Ctl::Section("") },
+    Row { pane: CPU, tab: Tab::Notifications, label: "Efficiency cores load", ctl: Ctl::Alert("cpu.n.ecores", PCT) },
+    Row { pane: CPU, tab: Tab::Notifications, label: "Performance cores load", ctl: Ctl::Alert("cpu.n.pcores", PCT) },
+    Row { pane: GPU, tab: Tab::Notifications, label: "Usage", ctl: Ctl::Alert("gpu.n.usage", PCT) },
+    Row { pane: RAM, tab: Tab::Notifications, label: "Usage", ctl: Ctl::Alert("memory.n.usage", PCT) },
+    Row { pane: RAM, tab: Tab::Notifications, label: "Free memory (less than)", ctl: Ctl::Alert("memory.n.free", PCT) },
+    Row { pane: RAM, tab: Tab::Notifications, label: "", ctl: Ctl::Section("") },
+    Row { pane: RAM, tab: Tab::Notifications, label: "Memory pressure", ctl: Ctl::Alert("memory.n.pressure", Val::Pick(&[("Warning", 2), ("Critical", 4)])) },
+    Row { pane: RAM, tab: Tab::Notifications, label: "", ctl: Ctl::Section("") },
+    Row {
+        pane: RAM,
+        tab: Tab::Notifications,
+        label: "Swap size",
+        ctl: Ctl::Alert("memory.n.swap", Val::Units(1024, "memory.n.swap.unit", &[("Bytes", 0), ("KB", 1), ("MB", 2), ("GB", 3), ("TB", 4)])),
+    },
+    Row { pane: DISK, tab: Tab::Notifications, label: "Usage", ctl: Ctl::Alert("storage.n.usage", PCT) },
+    Row { pane: SENSORS, tab: Tab::Notifications, label: "", ctl: Ctl::Section("Temperature") },
+    Row { pane: SENSORS, tab: Tab::Notifications, label: "", ctl: Ctl::Levels("sensors.notify") },
+    Row { pane: NETWORK, tab: Tab::Notifications, label: "Status", ctl: Ctl::Alert("network.n.status", Val::Step(10, "")) },
+    Row { pane: NETWORK, tab: Tab::Notifications, label: "Network interface", ctl: Ctl::Toggle("network.n.interface") },
+    Row { pane: NETWORK, tab: Tab::Notifications, label: "Local IP", ctl: Ctl::Toggle("network.n.localip") },
+    Row { pane: NETWORK, tab: Tab::Notifications, label: "Public IP", ctl: Ctl::Toggle("network.n.publicip") },
+    Row { pane: NETWORK, tab: Tab::Notifications, label: "WiFi network", ctl: Ctl::Toggle("network.n.wifi") },
+    Row { pane: BATTERY, tab: Tab::Notifications, label: "Low level notification", ctl: Ctl::Choice("battery.n.low", LEVELS) },
+    Row { pane: BATTERY, tab: Tab::Notifications, label: "High level notification", ctl: Ctl::Choice("battery.n.high", LEVELS) },
+    Row { pane: BLUETOOTH, tab: Tab::Notifications, label: "", ctl: Ctl::Levels("bluetooth.notify") },
 ];
 
 fn ns(s: &str) -> Retained<NSString> {
@@ -421,6 +474,52 @@ define_class!(
             menubar::apply_prefs(self.mtm());
         }
 
+        #[unsafe(method(alertToggle:))]
+        fn alert_toggle(&self, s: &NSSwitch) {
+            if let Some(Row { ctl: Ctl::Alert(k, _), .. }) = ROWS.get(s.tag() as usize) {
+                set_pref(k, (s.state() == 1) as i32, self.mtm());
+                reload_pane_later();
+            }
+        }
+
+        #[unsafe(method(alertValue:))]
+        fn alert_value(&self, s: &objc2_app_kit::NSControl) {
+            if let Some(Row { ctl: Ctl::Alert(k, Val::Step(max, _) | Val::Units(max, ..)), .. }) = ROWS.get(s.tag() as usize) {
+                set_pref(&format!("{k}.v"), (s.integerValue() as i32).clamp(1, *max), self.mtm());
+                reload_pane_later();
+            }
+        }
+
+        #[unsafe(method(alertPick:))]
+        fn alert_pick(&self, s: &NSPopUpButton) {
+            let (key, opts) = match ROWS.get(s.tag() as usize).map(|r| &r.ctl) {
+                Some(Ctl::Alert(k, Val::Pick(opts))) => (format!("{k}.v"), *opts),
+                Some(Ctl::Alert(_, Val::Units(_, uk, opts))) => (uk.to_string(), *opts),
+                _ => return,
+            };
+            if let Some((_, v)) = opts.get(s.indexOfSelectedItem().max(0) as usize) {
+                set_pref(&key, *v, self.mtm());
+            }
+        }
+
+        #[unsafe(method(level:))]
+        fn level(&self, b: &NSPopUpButton) {
+            let (Some(Row { ctl: Ctl::Levels(k), .. }), Some(id)) = (ROWS.get(b.tag() as usize), b.identifier()) else { return };
+            let (id, i) = (id.to_string(), b.indexOfSelectedItem().max(0) as usize);
+            let v = if *k == "sensors.notify" { i.checked_sub(1).and_then(|i| TEMPS.get(i)).copied() } else { LEVELS.get(i).map(|l| l.1) };
+            {
+                let mut p = prefs::lock();
+                let mut list = p.list(k);
+                list.retain(|e| e.rsplit_once(':').is_none_or(|(x, _)| x != id));
+                if let Some(v) = v.filter(|v| *v > 0) {
+                    list.push(format!("{id}:{v}"));
+                }
+                p.set_list(k, list);
+                p.save();
+            }
+            menubar::apply_prefs(self.mtm());
+        }
+
         #[unsafe(method(loginToggle:))]
         fn login_toggle(&self, s: &NSSwitch) {
             if let Err(e) = set_login(s.state() == 1) {
@@ -667,6 +766,14 @@ impl Settings {
                 l.setFont(Some(&NSFont::boldSystemFontOfSize(13.0)));
                 Retained::into_super(Retained::into_super(l))
             }
+            Ctl::Alert(k, val) => {
+                drop(p);
+                return self.alert(i, k, val);
+            }
+            Ctl::Levels(k) => {
+                drop(p);
+                return Some(self.levels(i, k));
+            }
             Ctl::Diag | Ctl::About => {
                 drop(p);
                 let text = if matches!(row.ctl, Ctl::Diag) { diag_text() } else { about_text() };
@@ -681,6 +788,123 @@ impl Settings {
             }
         };
         Some(v)
+    }
+
+    /// Stats PreferencesSwitch + StepperInput / select: switch, then the value
+    /// controls, disabled while off. None = not on this Mac (core types).
+    fn alert(&self, i: usize, k: &str, val: &Val) -> Option<Retained<NSView>> {
+        let mtm = self.mtm();
+        {
+            let st = engine::state();
+            if (k == "cpu.n.ecores" && st.hw.e_cores() == 0) || (k == "cpu.n.pcores" && st.hw.perf.is_empty()) {
+                return None;
+            }
+        }
+        let p = prefs::lock();
+        let (on, v) = (p.on(k), p.get(&format!("{k}.v")));
+        let popup = |opts: &[(&str, i32)], cur: i32| {
+            let b = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), super::draw::rect(0.0, 0.0, 90.0, 26.0), false);
+            for (label, _) in opts {
+                b.addItemWithTitle(&ns(label));
+            }
+            b.selectItemAtIndex(opts.iter().position(|o| o.1 == cur).unwrap_or(0) as isize);
+            b.setTag(i as isize);
+            b.setEnabled(on);
+            unsafe {
+                b.setTarget(Some(self));
+                b.setAction(Some(sel!(alertPick:)));
+            }
+            Retained::into_super(Retained::into_super(Retained::into_super(b)))
+        };
+        let sw = small_switch(mtm, on);
+        sw.setTag(i as isize);
+        unsafe {
+            sw.setTarget(Some(self));
+            sw.setAction(Some(sel!(alertToggle:)));
+        }
+        let mut views: Vec<Retained<NSView>> = vec![Retained::into_super(Retained::into_super(sw))];
+        match val {
+            Val::Pick(opts) => views.push(popup(opts, v)),
+            Val::Step(max, _) | Val::Units(max, ..) => {
+                let field = NSTextField::textFieldWithString(&ns(&v.to_string()), mtm);
+                field.setFont(Some(&NSFont::systemFontOfSize(12.0)));
+                field.widthAnchor().constraintEqualToConstant(if matches!(val, Val::Units(..)) { 50.0 } else { 35.0 }).setActive(true);
+                let step = objc2_app_kit::NSStepper::new(mtm);
+                step.setMinValue(1.0);
+                step.setMaxValue(*max as f64);
+                step.setIncrement(1.0);
+                step.setValueWraps(false);
+                step.setIntegerValue(v as isize);
+                for c in [&**field as &objc2_app_kit::NSControl, &**step] {
+                    c.setTag(i as isize);
+                    c.setEnabled(on);
+                    unsafe {
+                        c.setTarget(Some(self));
+                        c.setAction(Some(sel!(alertValue:)));
+                    }
+                }
+                views.push(Retained::into_super(Retained::into_super(field)));
+                views.push(Retained::into_super(Retained::into_super(step)));
+                match val {
+                    Val::Units(_, uk, opts) => views.push(popup(opts, p.get(uk))),
+                    Val::Step(_, unit) if !unit.is_empty() => {
+                        let l = NSTextField::labelWithString(&ns(unit), mtm);
+                        l.setEnabled(on);
+                        views.push(Retained::into_super(Retained::into_super(l)));
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let refs: Vec<&NSView> = views.iter().map(|v| &**v).collect();
+        let row = NSStackView::stackViewWithViews(&objc2_foundation::NSArray::from_slice(&refs), mtm);
+        row.setSpacing(4.0);
+        row.setCustomSpacing_afterView(10.0, &views[0]);
+        Some(Retained::into_super(row))
+    }
+
+    /// Stats Sensors / Bluetooth notifications: one threshold popup per
+    /// reported sensor or device, in a card.
+    fn levels(&self, i: usize, key: &str) -> Retained<NSView> {
+        let mtm = self.mtm();
+        let sensors = key == "sensors.notify";
+        let (items, module_on) = pick_items(if sensors { "sensors.list" } else { "bluetooth.list" });
+        self.ivars().pick_sig.set((items.len(), module_on));
+        if items.is_empty() {
+            let msg = if !module_on { "Turn the module on to list devices." } else if sensors { "Nothing reported yet." } else { "No Bluetooth devices are available" };
+            let l = NSTextField::labelWithString(&ns(msg), mtm);
+            l.setTextColor(Some(&NSColor::secondaryLabelColor()));
+            return Retained::into_super(Retained::into_super(l));
+        }
+        let (set, f) = {
+            let p = prefs::lock();
+            (crate::notify::entries(&p.list(key)), p.get("sensors.unit") == 1)
+        };
+        let labels: Vec<String> = if sensors {
+            std::iter::once("Disabled".to_string()).chain(TEMPS.iter().map(|t| format::temp(*t as f64, f))).collect()
+        } else {
+            LEVELS.iter().map(|l| l.0.to_string()).collect()
+        };
+        let rows: Vec<Retained<NSView>> = items
+            .iter()
+            .map(|(id, title)| {
+                let cur = set.iter().find(|e| e.0 == *id).map_or(0, |e| e.1);
+                let idx = if sensors { TEMPS.iter().position(|t| *t == cur).map_or(0, |p| p + 1) } else { LEVELS.iter().position(|l| l.1 == cur).unwrap_or(0) };
+                let b = NSPopUpButton::initWithFrame_pullsDown(NSPopUpButton::alloc(mtm), super::draw::rect(0.0, 0.0, 110.0, 26.0), false);
+                for l in &labels {
+                    b.addItemWithTitle(&ns(l));
+                }
+                b.selectItemAtIndex(idx as isize);
+                b.setTag(i as isize);
+                b.setIdentifier(Some(&ns(id)));
+                unsafe {
+                    b.setTarget(Some(self));
+                    b.setAction(Some(sel!(level:)));
+                }
+                line(title, &b, mtm)
+            })
+            .collect();
+        card(&rows, mtm)
     }
 
     /// Checkboxes for the sensors / devices the engine currently reports, in a

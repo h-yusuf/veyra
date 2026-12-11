@@ -11,6 +11,7 @@ mod engine;
 mod ffi;
 mod format;
 mod history;
+mod notify;
 mod prefs;
 mod widgets;
 mod ui;
