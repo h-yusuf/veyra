@@ -495,6 +495,7 @@ fn run_loop(perf: Vec<bool>) {
     let mut low_power = low_power_enabled();
     let mut lp_checked = Instant::now();
     let mut history = 0usize;
+    let mut notify = crate::notify::Notify::default();
     loop {
         objc2::rc::autoreleasepool(|_| {
             // Sleep: block until woken, then resample everything fresh.
@@ -512,6 +513,7 @@ fn run_loop(perf: Vec<bool>) {
                 }
                 g.clone()
             };
+            notify.sync(ctl.gen);
             if lp_checked.elapsed() > Duration::from_secs(10) {
                 low_power = low_power_enabled();
                 lp_checked = Instant::now();
@@ -541,6 +543,9 @@ fn run_loop(perf: Vec<bool>) {
                     d.sample_us[i] = if d.samples[i] == 0 { us } else { d.sample_us[i] * 0.8 + us * 0.2 };
                     d.samples[i] += 1;
                     st.seq += 1;
+                    let acts = notify.check(*c, &ctl.show, &st);
+                    drop(st);
+                    crate::notify::post(acts);
                     next[i] = now + ctl.interval(*c, low_power);
                 }
                 wake = wake.min(next[i]);

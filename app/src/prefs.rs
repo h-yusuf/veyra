@@ -90,10 +90,43 @@ pub const DEFAULTS: &[(&str, i32)] = &[
     ("perf.history", 120),
     ("perf.diag", 0),
     ("perf.adaptive", 2),
+    // Notifications (Stats Modules/*/notifications.swift): `x.n.k` on/off, `x.n.k.v` value.
+    ("cpu.n.total", 0),
+    ("cpu.n.total.v", 75),
+    ("cpu.n.system", 0),
+    ("cpu.n.system.v", 75),
+    ("cpu.n.user", 0),
+    ("cpu.n.user.v", 75),
+    ("cpu.n.ecores", 0),
+    ("cpu.n.ecores.v", 75),
+    ("cpu.n.pcores", 0),
+    ("cpu.n.pcores.v", 75),
+    ("gpu.n.usage", 0),
+    ("gpu.n.usage.v", 75),
+    ("memory.n.usage", 0),
+    ("memory.n.usage.v", 75),
+    ("memory.n.free", 0),
+    ("memory.n.free.v", 75),
+    ("memory.n.pressure", 0),
+    ("memory.n.pressure.v", 2),
+    ("memory.n.swap", 0),
+    ("memory.n.swap.v", 1),
+    ("memory.n.swap.unit", 3),
+    ("storage.n.usage", 0),
+    ("storage.n.usage.v", 80),
+    ("network.n.status", 0),
+    ("network.n.status.v", 2),
+    ("network.n.interface", 0),
+    ("network.n.localip", 0),
+    ("network.n.publicip", 0),
+    ("network.n.wifi", 0),
+    ("battery.n.low", 0),
+    ("battery.n.high", 0),
 ];
 
 /// String-list prefs (selected sensors / devices), stored joined by US (0x1f).
-pub const LISTS: &[&str] = &["sensors.list", "bluetooth.list"];
+/// `*.notify` entries are "id:threshold" (sensor °C, device battery %).
+pub const LISTS: &[&str] = &["sensors.list", "bluetooth.list", "sensors.notify", "bluetooth.notify"];
 const SEP: char = '\u{1f}';
 
 pub struct Prefs {
