@@ -67,9 +67,22 @@ fn pane_module(idx: usize) -> Option<Module> {
     })
 }
 
+/// Module settings tabs, in Stats' order (Kit/module/window.swift).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tab {
+    Module,
+    Widgets,
+    Popup,
+    Notifications,
+}
+const TABS: [(Tab, &str, &str); 4] = [
+    (Tab::Module, "Module", ""),
+    (Tab::Widgets, "Widgets", "No available widgets to configure"),
+    (Tab::Popup, "Popup", "No options to configure for the popup in this module"),
+    (Tab::Notifications, "Notifications", "No notifications available in this module"),
+];
+
 pub enum Ctl {
-    /// Stats-style widget strip (picker.rs).
-    Widgets(Module),
     Toggle(&'static str),
     Choice(&'static str, &'static [(&'static str, i32)]),
     LaunchAtLogin,
@@ -87,6 +100,8 @@ pub enum Ctl {
 
 pub struct Row {
     pub pane: usize,
+    /// Tab of a module pane; ignored on other panes (use Tab::Module).
+    pub tab: Tab,
     pub label: &'static str,
     pub ctl: Ctl,
 }
@@ -97,68 +112,60 @@ const IV_VSLOW: &[(&str, i32)] = &[("10 s", 10000), ("30 s", 30000), ("1 min", 6
 const TOP: &[(&str, i32)] = &[("Off", 0), ("3", 3), ("5", 5), ("8", 8)];
 
 pub const ROWS: &[Row] = &[
-    Row { pane: GENERAL, label: "Launch at login", ctl: Ctl::LaunchAtLogin },
-    Row { pane: GENERAL, label: "Show icon in Dock", ctl: Ctl::Toggle("general.dock") },
-    Row { pane: GENERAL, label: "Slow down in Low Power Mode", ctl: Ctl::Toggle("general.lowpower") },
-    Row { pane: GENERAL, label: "", ctl: Ctl::Section("Menu bar") },
-    Row { pane: GENERAL, label: "CPU", ctl: Ctl::Toggle("cpu.show") },
-    Row { pane: GENERAL, label: "GPU", ctl: Ctl::Toggle("gpu.show") },
-    Row { pane: GENERAL, label: "RAM", ctl: Ctl::Toggle("memory.show") },
-    Row { pane: GENERAL, label: "Disk", ctl: Ctl::Toggle("storage.show") },
-    Row { pane: GENERAL, label: "Sensors", ctl: Ctl::Toggle("sensors.show") },
-    Row { pane: GENERAL, label: "Network", ctl: Ctl::Toggle("network.show") },
-    Row { pane: GENERAL, label: "Battery", ctl: Ctl::Toggle("battery.show") },
-    Row { pane: GENERAL, label: "Bluetooth", ctl: Ctl::Toggle("bluetooth.show") },
-    Row { pane: GENERAL, label: "", ctl: Ctl::Note("Hidden modules stop sampling. Hold ⌘ and drag items in the menu bar to reorder them.") },
-    Row { pane: GENERAL, label: "", ctl: Ctl::Section("") },
-    Row { pane: GENERAL, label: "Settings", ctl: Ctl::Reset },
-    Row { pane: GENERAL, label: "Veyra", ctl: Ctl::Quit },
-    Row { pane: CPU, label: "", ctl: Ctl::Widgets(Module::Cpu) },
-    Row { pane: CPU, label: "Per-core bars", ctl: Ctl::Toggle("cpu.percore") },
-    Row { pane: CPU, label: "Update interval", ctl: Ctl::Choice("cpu.interval", IV_FAST) },
-    Row { pane: CPU, label: "Number of top processes", ctl: Ctl::Choice("cpu.top", TOP) },
-    Row { pane: CPU, label: "", ctl: Ctl::Note("Frequency is not exposed by public macOS interfaces on Apple Silicon and is shown as not available.") },
-    Row { pane: GPU, label: "", ctl: Ctl::Widgets(Module::Gpu) },
-    Row { pane: GPU, label: "Update interval", ctl: Ctl::Choice("gpu.interval", IV_FAST) },
-    Row { pane: RAM, label: "", ctl: Ctl::Widgets(Module::Memory) },
-    Row { pane: RAM, label: "Value", ctl: Ctl::Choice("memory.value", &[("Used %", 0), ("Used GB", 1), ("Pressure %", 2)]) },
-    Row { pane: RAM, label: "Update interval", ctl: Ctl::Choice("memory.interval", IV_FAST) },
-    Row { pane: RAM, label: "Number of top processes", ctl: Ctl::Choice("memory.top", TOP) },
-    Row { pane: NETWORK, label: "", ctl: Ctl::Widgets(Module::Network) },
-    Row { pane: NETWORK, label: "Number of top processes", ctl: Ctl::Choice("network.top", TOP) },
-    Row { pane: NETWORK, label: "", ctl: Ctl::Section("") },
-    Row { pane: NETWORK, label: "Units", ctl: Ctl::Choice("network.units", &[("Bytes (MB/s)", 0), ("Bits (Mb/s)", 1)]) },
-    Row { pane: NETWORK, label: "Public IP", ctl: Ctl::Toggle("network.publicip") },
-    Row { pane: NETWORK, label: "", ctl: Ctl::Section("") },
-    Row { pane: NETWORK, label: "Internet check", ctl: Ctl::Toggle("network.check") },
-    Row { pane: NETWORK, label: "Update interval", ctl: Ctl::Choice("network.interval", IV_FAST) },
-    Row { pane: NETWORK, label: "", ctl: Ctl::Note("The active interface is detected automatically. macOS hides the Wi-Fi name unless Location access is granted. Internet check opens one TCP connection to 1.1.1.1 (no data sent) every 5 s, every second while the popover is open. Public IP asks ipinfo.io every 10 minutes. Per-app traffic uses macOS nettop only while the Network popover is open.") },
-    Row { pane: DISK, label: "", ctl: Ctl::Widgets(Module::Storage) },
-    Row { pane: DISK, label: "Update interval", ctl: Ctl::Choice("storage.interval", IV_SLOW) },
-    Row { pane: DISK, label: "Number of top processes", ctl: Ctl::Choice("storage.top", TOP) },
-    Row { pane: BATTERY, label: "", ctl: Ctl::Widgets(Module::Battery) },
-    Row { pane: BATTERY, label: "Update interval", ctl: Ctl::Choice("battery.interval", IV_SLOW) },
-    Row { pane: SENSORS, label: "", ctl: Ctl::Widgets(Module::Sensors) },
-    Row { pane: SENSORS, label: "Menu bar shows", ctl: Ctl::Choice("sensors.source", &[("CPU average", 0), ("CPU hottest", 1), ("GPU", 2), ("Battery", 3), ("SSD", 4)]) },
-    Row { pane: SENSORS, label: "Temperature unit", ctl: Ctl::Choice("sensors.unit", &[("Celsius", 0), ("Fahrenheit", 1)]) },
-    Row { pane: SENSORS, label: "Update interval", ctl: Ctl::Choice("sensors.interval", IV_SLOW) },
-    Row { pane: SENSORS, label: "Show fans", ctl: Ctl::FanNote },
-    Row { pane: SENSORS, label: "", ctl: Ctl::Section("") },
-    Row { pane: SENSORS, label: "Stack widget", ctl: Ctl::Pick("sensors.list") },
-    Row { pane: SENSORS, label: "", ctl: Ctl::Note("Only sensors this Mac actually reports are listed. Nothing is estimated.") },
-    Row { pane: BLUETOOTH, label: "", ctl: Ctl::Widgets(Module::Bluetooth) },
-    Row { pane: BLUETOOTH, label: "Update interval", ctl: Ctl::Choice("bluetooth.interval", IV_VSLOW) },
-    Row { pane: BLUETOOTH, label: "Stack widget", ctl: Ctl::Pick("bluetooth.list") },
-    Row { pane: BLUETOOTH, label: "", ctl: Ctl::Note("Off by default to save energy. macOS asks for Bluetooth permission the first time.") },
-    Row { pane: APPEARANCE, label: "Colored usage levels", ctl: Ctl::Toggle("appearance.color") },
-    Row { pane: APPEARANCE, label: "Show labels", ctl: Ctl::Toggle("appearance.labels") },
-    Row { pane: APPEARANCE, label: "", ctl: Ctl::Note("Monochrome icons adapt to light and dark menu bars automatically. Colour mode tints elevated and critical levels, and the Pie, Tachometer and Network chart segments.") },
-    Row { pane: PERFORMANCE, label: "History length", ctl: Ctl::Choice("perf.history", &[("60 samples", 60), ("120 samples", 120), ("300 samples", 300), ("600 samples", 600)]) },
-    Row { pane: PERFORMANCE, label: "Menu bar refresh", ctl: Ctl::Choice("perf.adaptive", &[("Eco (lowest energy)", 2), ("Balanced", 1), ("Live (every sample)", 0)]) },
-    Row { pane: PERFORMANCE, label: "Usage footer in popovers", ctl: Ctl::Toggle("perf.diag") },
-    Row { pane: PERFORMANCE, label: "", ctl: Ctl::Note("Sampling always runs at the chosen intervals and popovers always update live. Each menu bar repaint costs macOS about 17 ms of CPU, so Eco repaints only on large changes (at least every 15 s), Balanced on visible changes (at least every 5 s), Live on every change.") },
-    Row { pane: PERFORMANCE, label: "", ctl: Ctl::Diag },
-    Row { pane: ABOUT, label: "", ctl: Ctl::About },
+    Row { pane: GENERAL, tab: Tab::Module, label: "Launch at login", ctl: Ctl::LaunchAtLogin },
+    Row { pane: GENERAL, tab: Tab::Module, label: "Show icon in Dock", ctl: Ctl::Toggle("general.dock") },
+    Row { pane: GENERAL, tab: Tab::Module, label: "Slow down in Low Power Mode", ctl: Ctl::Toggle("general.lowpower") },
+    Row { pane: GENERAL, tab: Tab::Module, label: "", ctl: Ctl::Section("Menu bar") },
+    Row { pane: GENERAL, tab: Tab::Module, label: "CPU", ctl: Ctl::Toggle("cpu.show") },
+    Row { pane: GENERAL, tab: Tab::Module, label: "GPU", ctl: Ctl::Toggle("gpu.show") },
+    Row { pane: GENERAL, tab: Tab::Module, label: "RAM", ctl: Ctl::Toggle("memory.show") },
+    Row { pane: GENERAL, tab: Tab::Module, label: "Disk", ctl: Ctl::Toggle("storage.show") },
+    Row { pane: GENERAL, tab: Tab::Module, label: "Sensors", ctl: Ctl::Toggle("sensors.show") },
+    Row { pane: GENERAL, tab: Tab::Module, label: "Network", ctl: Ctl::Toggle("network.show") },
+    Row { pane: GENERAL, tab: Tab::Module, label: "Battery", ctl: Ctl::Toggle("battery.show") },
+    Row { pane: GENERAL, tab: Tab::Module, label: "Bluetooth", ctl: Ctl::Toggle("bluetooth.show") },
+    Row { pane: GENERAL, tab: Tab::Module, label: "", ctl: Ctl::Note("Hidden modules stop sampling. Hold ⌘ and drag items in the menu bar to reorder them.") },
+    Row { pane: GENERAL, tab: Tab::Module, label: "", ctl: Ctl::Section("") },
+    Row { pane: GENERAL, tab: Tab::Module, label: "Settings", ctl: Ctl::Reset },
+    Row { pane: GENERAL, tab: Tab::Module, label: "Veyra", ctl: Ctl::Quit },
+    Row { pane: CPU, tab: Tab::Module, label: "Per-core bars", ctl: Ctl::Toggle("cpu.percore") },
+    Row { pane: CPU, tab: Tab::Module, label: "Update interval", ctl: Ctl::Choice("cpu.interval", IV_FAST) },
+    Row { pane: CPU, tab: Tab::Module, label: "Number of top processes", ctl: Ctl::Choice("cpu.top", TOP) },
+    Row { pane: CPU, tab: Tab::Module, label: "", ctl: Ctl::Note("Frequency is not exposed by public macOS interfaces on Apple Silicon and is shown as not available.") },
+    Row { pane: GPU, tab: Tab::Module, label: "Update interval", ctl: Ctl::Choice("gpu.interval", IV_FAST) },
+    Row { pane: RAM, tab: Tab::Module, label: "Value", ctl: Ctl::Choice("memory.value", &[("Used %", 0), ("Used GB", 1), ("Pressure %", 2)]) },
+    Row { pane: RAM, tab: Tab::Module, label: "Update interval", ctl: Ctl::Choice("memory.interval", IV_FAST) },
+    Row { pane: RAM, tab: Tab::Module, label: "Number of top processes", ctl: Ctl::Choice("memory.top", TOP) },
+    Row { pane: NETWORK, tab: Tab::Module, label: "Number of top processes", ctl: Ctl::Choice("network.top", TOP) },
+    Row { pane: NETWORK, tab: Tab::Module, label: "", ctl: Ctl::Section("") },
+    Row { pane: NETWORK, tab: Tab::Module, label: "Units", ctl: Ctl::Choice("network.units", &[("Bytes (MB/s)", 0), ("Bits (Mb/s)", 1)]) },
+    Row { pane: NETWORK, tab: Tab::Module, label: "Public IP", ctl: Ctl::Toggle("network.publicip") },
+    Row { pane: NETWORK, tab: Tab::Module, label: "", ctl: Ctl::Section("") },
+    Row { pane: NETWORK, tab: Tab::Module, label: "Internet check", ctl: Ctl::Toggle("network.check") },
+    Row { pane: NETWORK, tab: Tab::Module, label: "Update interval", ctl: Ctl::Choice("network.interval", IV_FAST) },
+    Row { pane: NETWORK, tab: Tab::Module, label: "", ctl: Ctl::Note("The active interface is detected automatically. macOS hides the Wi-Fi name unless Location access is granted. Internet check opens one TCP connection to 1.1.1.1 (no data sent) every 5 s, every second while the popover is open. Public IP asks ipinfo.io every 10 minutes. Per-app traffic uses macOS nettop only while the Network popover is open.") },
+    Row { pane: DISK, tab: Tab::Module, label: "Update interval", ctl: Ctl::Choice("storage.interval", IV_SLOW) },
+    Row { pane: DISK, tab: Tab::Module, label: "Number of top processes", ctl: Ctl::Choice("storage.top", TOP) },
+    Row { pane: BATTERY, tab: Tab::Module, label: "Update interval", ctl: Ctl::Choice("battery.interval", IV_SLOW) },
+    Row { pane: SENSORS, tab: Tab::Module, label: "Menu bar shows", ctl: Ctl::Choice("sensors.source", &[("CPU average", 0), ("CPU hottest", 1), ("GPU", 2), ("Battery", 3), ("SSD", 4)]) },
+    Row { pane: SENSORS, tab: Tab::Module, label: "Temperature unit", ctl: Ctl::Choice("sensors.unit", &[("Celsius", 0), ("Fahrenheit", 1)]) },
+    Row { pane: SENSORS, tab: Tab::Module, label: "Update interval", ctl: Ctl::Choice("sensors.interval", IV_SLOW) },
+    Row { pane: SENSORS, tab: Tab::Module, label: "Show fans", ctl: Ctl::FanNote },
+    Row { pane: SENSORS, tab: Tab::Module, label: "", ctl: Ctl::Section("") },
+    Row { pane: SENSORS, tab: Tab::Module, label: "Stack widget", ctl: Ctl::Pick("sensors.list") },
+    Row { pane: SENSORS, tab: Tab::Module, label: "", ctl: Ctl::Note("Only sensors this Mac actually reports are listed. Nothing is estimated.") },
+    Row { pane: BLUETOOTH, tab: Tab::Module, label: "Update interval", ctl: Ctl::Choice("bluetooth.interval", IV_VSLOW) },
+    Row { pane: BLUETOOTH, tab: Tab::Module, label: "Stack widget", ctl: Ctl::Pick("bluetooth.list") },
+    Row { pane: BLUETOOTH, tab: Tab::Module, label: "", ctl: Ctl::Note("Off by default to save energy. macOS asks for Bluetooth permission the first time.") },
+    Row { pane: APPEARANCE, tab: Tab::Module, label: "Colored usage levels", ctl: Ctl::Toggle("appearance.color") },
+    Row { pane: APPEARANCE, tab: Tab::Module, label: "Show labels", ctl: Ctl::Toggle("appearance.labels") },
+    Row { pane: APPEARANCE, tab: Tab::Module, label: "", ctl: Ctl::Note("Monochrome icons adapt to light and dark menu bars automatically. Colour mode tints elevated and critical levels, and the Pie, Tachometer and Network chart segments.") },
+    Row { pane: PERFORMANCE, tab: Tab::Module, label: "History length", ctl: Ctl::Choice("perf.history", &[("60 samples", 60), ("120 samples", 120), ("300 samples", 300), ("600 samples", 600)]) },
+    Row { pane: PERFORMANCE, tab: Tab::Module, label: "Menu bar refresh", ctl: Ctl::Choice("perf.adaptive", &[("Eco (lowest energy)", 2), ("Balanced", 1), ("Live (every sample)", 0)]) },
+    Row { pane: PERFORMANCE, tab: Tab::Module, label: "Usage footer in popovers", ctl: Ctl::Toggle("perf.diag") },
+    Row { pane: PERFORMANCE, tab: Tab::Module, label: "", ctl: Ctl::Note("Sampling always runs at the chosen intervals and popovers always update live. Each menu bar repaint costs macOS about 17 ms of CPU, so Eco repaints only on large changes (at least every 15 s), Balanced on visible changes (at least every 5 s), Live on every change.") },
+    Row { pane: PERFORMANCE, tab: Tab::Module, label: "", ctl: Ctl::Diag },
+    Row { pane: ABOUT, tab: Tab::Module, label: "", ctl: Ctl::About },
 ];
 
 fn ns(s: &str) -> Retained<NSString> {
@@ -240,6 +247,8 @@ pub struct SetIvars {
     table: RefCell<Option<Retained<NSTableView>>>,
     /// Module panes open on the live overview (Stats); false = settings.
     overview: Cell<bool>,
+    /// Selected tab of module panes in settings mode.
+    tab: Cell<Tab>,
     /// Live module overview (the popover panel at pane width).
     panel: RefCell<Option<Retained<PanelView>>>,
 }
@@ -442,6 +451,14 @@ define_class!(
             self.show_pane(self.ivars().pane.get());
         }
 
+        #[unsafe(method(switchTab:))]
+        fn switch_tab(&self, s: &objc2_app_kit::NSSegmentedControl) {
+            if let Some(t) = TABS.get(s.selectedSegment().max(0) as usize) {
+                self.ivars().tab.set(t.0);
+                reload_pane_later();
+            }
+        }
+
         #[unsafe(method(moduleSwitch:))]
         fn module_switch(&self, s: &NSSwitch) {
             if let Some(m) = pane_module(self.ivars().pane.get()) {
@@ -479,6 +496,7 @@ impl Settings {
             live: RefCell::new(None),
             table: RefCell::new(None),
             overview: Cell::new(true),
+            tab: Cell::new(Tab::Module),
             panel: RefCell::new(None),
         });
         let this: Retained<Self> = unsafe { msg_send![super(this), init] };
@@ -575,10 +593,6 @@ impl Settings {
         let mtm = self.mtm();
         let p = prefs::lock();
         let v: Retained<NSView> = match &row.ctl {
-            Ctl::Widgets(m) => {
-                drop(p);
-                super::picker::strip(*m, mtm)
-            }
             Ctl::Pick(k) => {
                 drop(p);
                 return Some(self.pick_list(i, k));
@@ -793,16 +807,38 @@ impl Settings {
                 group.clear();
             }
         };
-        for (i, row) in ROWS.iter().enumerate().filter(|(_, r)| r.pane == idx) {
+        // Module panes (Stats): widget strip, tab switcher, then the tab's rows.
+        let tab = self.ivars().tab.get();
+        if let Some(m) = module {
+            let c = card(&[super::picker::strip(m, mtm)], mtm);
+            stack.addArrangedSubview(&c);
+            full(&c);
+            let labels: Vec<Retained<NSString>> = TABS.iter().map(|t| ns(t.1)).collect();
+            let seg = unsafe {
+                objc2_app_kit::NSSegmentedControl::segmentedControlWithLabels_trackingMode_target_action(
+                    &objc2_foundation::NSArray::from_retained_slice(&labels),
+                    objc2_app_kit::NSSegmentSwitchTracking::SelectOne,
+                    Some(self),
+                    Some(sel!(switchTab:)),
+                    mtm,
+                )
+            };
+            seg.setSegmentDistribution(objc2_app_kit::NSSegmentDistribution::FillEqually);
+            seg.setSelectedSegment(TABS.iter().position(|t| t.0 == tab).unwrap_or(0) as isize);
+            stack.addArrangedSubview(&seg);
+            full(&seg);
+        }
+        let before = stack.arrangedSubviews().count();
+        if let (Some(m), Tab::Widgets) = (module, tab) {
+            for v in super::widget_settings::build(m, mtm) {
+                stack.addArrangedSubview(&v);
+                full(&v);
+            }
+        }
+        for (i, row) in ROWS.iter().enumerate().filter(|(_, r)| r.pane == idx && (module.is_none() || r.tab == tab)) {
             let Some(ctl) = self.control_for(i, row) else { continue };
             match row.ctl {
                 _ if !row.label.is_empty() => group.push(line(row.label, &ctl, mtm)),
-                Ctl::Widgets(_) => {
-                    flush(&mut group);
-                    let c = card(&[ctl], mtm);
-                    stack.addArrangedSubview(&c);
-                    full(&c);
-                }
                 Ctl::Section(t) => {
                     flush(&mut group);
                     if !t.is_empty() {
@@ -816,7 +852,13 @@ impl Settings {
             }
         }
         flush(&mut group);
-        if idx == SENSORS && engine::state().sensors.fan_count == 0 {
+        if module.is_some() && stack.arrangedSubviews().count() == before {
+            let msg = TABS.iter().find(|t| t.0 == tab).map_or("", |t| t.2);
+            let l = NSTextField::labelWithString(&ns(msg), mtm);
+            l.setTextColor(Some(&NSColor::secondaryLabelColor()));
+            stack.addArrangedSubview(&l);
+        }
+        if idx == SENSORS && tab == Tab::Module && engine::state().sensors.fan_count == 0 {
             let l = NSTextField::labelWithString(&ns("This Mac has no fans, so no fan options are shown."), mtm);
             l.setTextColor(Some(&NSColor::secondaryLabelColor()));
             l.setFont(Some(&NSFont::systemFontOfSize(11.0)));
@@ -1018,12 +1060,17 @@ pub fn render_panes(mtm: MainThreadMarker, dir: &std::path::Path) {
     }
     w.setAlphaValue(0.0);
     w.orderFrontRegardless();
+    // Module panes: overview plus one shot per settings tab.
     let shots = PANES.iter().enumerate().flat_map(|(i, (n, _))| {
-        let both = pane_module(i).is_some();
-        [(i, n.to_string(), true), (i, format!("{n} settings"), false)].into_iter().take(if both { 2 } else { 1 })
+        let mut v = vec![(i, n.to_string(), true, Tab::Module)];
+        if pane_module(i).is_some() {
+            v.extend(TABS.iter().map(|t| (i, format!("{n} {}", t.1), false, t.0)));
+        }
+        v
     });
-    for (i, name, overview) in shots {
+    for (i, name, overview, tab) in shots {
         s.ivars().overview.set(overview);
+        s.ivars().tab.set(tab);
         s.show_pane(i);
         if let Some(v) = w.contentView() {
             v.layoutSubtreeIfNeeded();
@@ -1040,5 +1087,6 @@ pub fn render_panes(mtm: MainThreadMarker, dir: &std::path::Path) {
         }
     }
     s.ivars().overview.set(true);
+    s.ivars().tab.set(Tab::Module);
     w.orderOut(None);
 }

@@ -7,3 +7,4 @@ pub mod menubar;
 pub mod panel;
 pub mod picker;
 pub mod settings;
+pub mod widget_settings;
