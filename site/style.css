@@ -15,9 +15,8 @@
 :root {
   color-scheme: dark;
   --ink: #e9f4f2;
-  --muted: #a9bfbc;
+  --muted: #b1c8c4;
   --teal: #5ee8ce;
-  --panel: #112326;
   --margin: max(4vw, 20px);
   background: #080f11;
   color: var(--ink);
@@ -67,13 +66,11 @@ body {
   align-items: center;
   gap: 6px;
   min-height: 44px;
-  color: var(--muted);
+  padding-inline: 14px;
   font-size: 14px;
   text-decoration: none;
   pointer-events: auto;
 }
-
-.source:hover { color: var(--ink); }
 
 .hero {
   position: absolute;
@@ -89,6 +86,17 @@ h1 {
   pointer-events: auto;
 }
 
+@supports (background-clip: text) or (-webkit-background-clip: text) {
+  h1 {
+    margin-block-end: -.16em;
+    padding-block-end: .16em;
+    background: linear-gradient(168deg, #ffffff 22%, #e9f4f2 49%, #a8ccca 96%);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+}
+
 .description {
   margin: 16px auto 23px;
   max-width: 34ch;
@@ -96,22 +104,51 @@ h1 {
   text-wrap: balance;
 }
 
+/* A darker tint over the aquarium keeps white labels readable above the sand and ice. */
+.glass {
+  --glass-tint: rgba(8, 25, 28, .78);
+  --glass-hover: rgba(15, 41, 44, .8);
+  --glass-solid: #182f33;
+  --glass-rim: #dcfff450;
+  --glass-highlight: #f3fff640;
+  --glass-ink: var(--ink);
+  border: 1px solid var(--glass-rim);
+  border-radius: 999px;
+  background-color: var(--glass-solid);
+  color: var(--glass-ink);
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  .glass {
+    background-color: var(--glass-tint);
+    background-image: linear-gradient(163deg, var(--glass-highlight), transparent 51%, #05151824);
+    box-shadow: inset 0 1px 0 #f5fff44a, inset 0 -1px 0 #d7fff529, 0 3px 12px #03151740;
+    -webkit-backdrop-filter: blur(16px) saturate(145%);
+    backdrop-filter: blur(16px) saturate(145%);
+  }
+
+  .glass:is(a, button):hover { background-color: var(--glass-hover); }
+}
+
 .download {
+  --glass-tint: rgba(93, 232, 206, .81);
+  --glass-hover: rgba(151, 249, 228, .89);
+  --glass-solid: #82ecd9;
+  --glass-rim: #ccfff2c2;
+  --glass-highlight: #eafff1bf;
+  --glass-ink: #062823;
   display: inline-flex;
   min-height: 48px;
   align-items: center;
   gap: 9px;
   padding: 0 22px;
-  border-radius: 999px;
-  background: var(--teal);
-  color: #062823;
   font-weight: 600;
   text-decoration: none;
   pointer-events: auto;
   transition: transform 150ms ease, background-color 150ms ease;
 }
 
-.download:hover { background: #a1f6e6; transform: translateY(-2px); }
+.download:hover { transform: translateY(-2px); }
 .download:active { transform: translateY(1px); }
 .download-icon { font-size: 22px; line-height: 1; }
 .requirements { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
@@ -141,8 +178,6 @@ a:focus-visible, button:focus-visible {
   gap: 7px;
   margin: 0;
   padding: 7px 12px;
-  border-radius: 999px;
-  background: var(--panel);
 }
 
 .hint::before {
@@ -160,15 +195,37 @@ a:focus-visible, button:focus-visible {
 button {
   min-height: 44px;
   padding: 0 15px;
-  border: 0;
-  border-radius: 999px;
-  color: var(--ink);
-  background: var(--panel);
   cursor: pointer;
 }
 
-button:hover { background: #234044; }
-button[aria-pressed="true"] { color: #06222a; background: #dff4ff; }
+button[aria-pressed="true"] {
+  --glass-tint: rgba(217, 246, 255, .82);
+  --glass-hover: rgba(232, 251, 255, .9);
+  --glass-solid: #dff4ff;
+  --glass-rim: #f3ffffb8;
+  --glass-highlight: #ffffff9c;
+  --glass-ink: #06222a;
+}
+
+@media (prefers-contrast: more), (prefers-reduced-transparency: reduce) {
+  h1 { background: none; color: var(--ink); }
+  .glass, .glass:is(a, button):hover {
+    background: var(--glass-solid);
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (forced-colors: active) {
+  h1 { background: none; color: CanvasText; }
+  button[aria-pressed="true"] {
+    border-color: Highlight;
+    color: HighlightText;
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}
 
 @media (max-width: 600px) {
   body { background-image: url("assets/aquarium-phone.webp"); }
