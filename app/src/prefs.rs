@@ -8,8 +8,7 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 pub const DEFAULTS: &[(&str, i32)] = &[
     ("general.dock", 0),
     ("general.lowpower", 1),
-    ("appearance.labels", 1),
-    ("appearance.color", 0),
+    ("general.pause", 0),
     ("appearance.compact", 0),
     ("cpu.show", 1),
     ("cpu.w.label", 0),
@@ -21,7 +20,18 @@ pub const DEFAULTS: &[(&str, i32)] = &[
     ("cpu.w.icon", 0),
     ("cpu.percore", 0),
     ("cpu.interval", 1000),
-    ("cpu.top", 5),
+    ("cpu.top", 8),
+    ("cpu.top_interval", 1000),
+    ("cpu.shortcut", 0),
+    ("cpu.color_system", 10),
+    ("cpu.color_user", 14),
+    ("cpu.color_idle", 8),
+    ("cpu.color_ecores", 26),
+    ("cpu.color_pcores", 27),
+    ("cpu.chart_color", 0),
+    ("cpu.chart_history", 180),
+    ("cpu.chart_scale", 0),
+    ("cpu.chart_fixed", 100),
     ("gpu.show", 0),
     ("gpu.w.label", 0),
     ("gpu.w.mini", 1),
@@ -30,6 +40,7 @@ pub const DEFAULTS: &[(&str, i32)] = &[
     ("gpu.w.tachometer", 0),
     ("gpu.w.icon", 0),
     ("gpu.interval", 2000),
+    ("gpu.shortcut", 0),
     ("memory.show", 1),
     ("memory.value", 0),
     ("memory.w.label", 0),
@@ -42,6 +53,17 @@ pub const DEFAULTS: &[(&str, i32)] = &[
     ("memory.w.icon", 0),
     ("memory.interval", 2000),
     ("memory.top", 8),
+    ("memory.top_interval", 1000),
+    ("memory.combined", 0),
+    ("memory.shortcut", 0),
+    ("memory.color_app", 14),
+    ("memory.color_wired", 18),
+    ("memory.color_compressed", 25),
+    ("memory.color_free", 8),
+    ("memory.chart_color", 0),
+    ("memory.chart_history", 180),
+    ("memory.chart_scale", 0),
+    ("memory.chart_fixed", 100),
     ("network.show", 1),
     ("network.units", 0),
     ("network.w.label", 0),
@@ -53,6 +75,17 @@ pub const DEFAULTS: &[(&str, i32)] = &[
     ("network.top", 8),
     ("network.check", 1),
     ("network.publicip", 0),
+    ("network.ip_refresh", 0),
+    ("network.check_interval", 5000),
+    ("network.shortcut", 0),
+    ("network.color_download", 14),
+    ("network.color_upload", 10),
+    ("network.reverse", 0),
+    ("network.chart_history", 180),
+    ("network.chart_scale", 0),
+    ("network.chart_fixed", 12),
+    ("network.chart_fixed_unit", 2),
+    ("network.countrycode", 0),
     ("storage.show", 0),
     ("storage.w.label", 0),
     ("storage.w.mini", 1),
@@ -64,6 +97,15 @@ pub const DEFAULTS: &[(&str, i32)] = &[
     ("storage.w.icon", 0),
     ("storage.interval", 5000),
     ("storage.top", 5),
+    ("storage.removable", 0),
+    ("storage.smart", 1),
+    ("storage.smart_interval", 30000),
+    ("storage.shortcut", 0),
+    ("storage.color_main", 14),
+    ("storage.color_write", 10),
+    ("storage.color_read", 14),
+    ("storage.chart_history", 180),
+    ("storage.reverse", 0),
     ("sensors.show", 0),
     ("sensors.source", 0),
     ("sensors.unit", 0),
@@ -74,6 +116,9 @@ pub const DEFAULTS: &[(&str, i32)] = &[
     ("sensors.w.bar_chart", 0),
     ("sensors.w.icon", 0),
     ("sensors.interval", 5000),
+    ("sensors.unknown", 0),
+    ("sensors.shortcut", 0),
+    ("sensors.popup_fanvalue", 1),
     ("battery.show", 1),
     ("battery.w.label", 0),
     ("battery.w.mini", 0),
@@ -82,18 +127,78 @@ pub const DEFAULTS: &[(&str, i32)] = &[
     ("battery.w.battery_details", 0),
     ("battery.w.icon", 0),
     ("battery.interval", 30000),
+    ("battery.timeformat", 0),
+    ("battery.shortcut", 0),
     ("bluetooth.show", 0),
     ("bluetooth.w.label", 0),
     ("bluetooth.w.sensors", 1),
     ("bluetooth.w.icon", 0),
     ("bluetooth.interval", 60000),
+    // Stats Clock config.plist: module off, Stack widget on.
+    ("clock.show", 0),
+    ("clock.w.label", 0),
+    ("clock.w.sensors", 1),
+    ("clock.w.icon", 0),
+    // Stats ClockReader ticks every second; menubar paints only text changes.
+    ("clock.interval", 1000),
+    ("clock.calendar", 1),
+    ("clock.weeknumbers", 0),
     ("perf.history", 120),
     ("perf.diag", 0),
     ("perf.adaptive", 2),
+    // Notifications (Stats Modules/*/notifications.swift): `x.n.k` on/off, `x.n.k.v` value.
+    ("cpu.n.total", 0),
+    ("cpu.n.total.v", 75),
+    ("cpu.n.system", 0),
+    ("cpu.n.system.v", 75),
+    ("cpu.n.user", 0),
+    ("cpu.n.user.v", 75),
+    ("cpu.n.ecores", 0),
+    ("cpu.n.ecores.v", 75),
+    ("cpu.n.pcores", 0),
+    ("cpu.n.pcores.v", 75),
+    ("gpu.n.usage", 0),
+    ("gpu.n.usage.v", 75),
+    ("memory.n.usage", 0),
+    ("memory.n.usage.v", 75),
+    ("memory.n.free", 0),
+    ("memory.n.free.v", 75),
+    ("memory.n.pressure", 0),
+    ("memory.n.pressure.v", 2),
+    ("memory.n.swap", 0),
+    ("memory.n.swap.v", 1),
+    ("memory.n.swap.unit", 3),
+    ("storage.n.usage", 0),
+    ("storage.n.usage.v", 80),
+    ("network.n.status", 0),
+    ("network.n.status.v", 2),
+    ("network.n.interface", 0),
+    ("network.n.localip", 0),
+    ("network.n.publicip", 0),
+    ("network.n.wifi", 0),
+    ("battery.n.low", 0),
+    ("battery.n.high", 0),
+    // Widgets tab: Text widget slots and Stats "Merge widgets" (oneView, off by default).
+    // Per-widget options (`<module>.wo.<widget>.<option>`) come from `widgets::options`.
+    ("gpu.w.text", 0),
+    ("memory.w.text", 0),
+    ("storage.w.text", 0),
+    ("network.w.text", 0),
+    ("battery.w.text", 0),
+    ("cpu.oneview", 0),
+    ("gpu.oneview", 0),
+    ("memory.oneview", 0),
+    ("storage.oneview", 0),
+    ("network.oneview", 0),
+    ("battery.oneview", 0),
+    ("sensors.oneview", 0),
+    ("bluetooth.oneview", 0),
+    ("clock.oneview", 0),
 ];
 
-/// String-list prefs (selected sensors / devices), stored joined by US (0x1f).
-pub const LISTS: &[&str] = &["sensors.list", "bluetooth.list"];
+/// String-list prefs (selected sensors / devices, clocks), stored joined by US (0x1f).
+/// `*.notify` entries are "id:threshold" (sensor °C, device battery %).
+pub const LISTS: &[&str] = &["sensors.list", "bluetooth.list", "sensors.notify", "bluetooth.notify", "clock.list"];
 const SEP: char = '\u{1f}';
 
 pub struct Prefs {
@@ -123,6 +228,18 @@ impl Prefs {
     pub fn list(&self, key: &str) -> Vec<String> {
         self.lists.get(key).cloned().unwrap_or_default()
     }
+    /// String pref (Text widget format); its default until set.
+    pub fn string(&self, key: &str) -> String {
+        match self.lists.get(key) {
+            Some(v) => v.join(""),
+            None => string_default(key).unwrap_or_default().to_string(),
+        }
+    }
+    pub fn set_string(&mut self, key: &str, v: &str) {
+        debug_assert!(string_default(key).is_some(), "unknown string pref {key}");
+        // Single line: the file is line based and the list separator never appears in typed text.
+        self.lists.insert(key.to_string(), vec![v.replace(['\n', '\r', SEP], " ")]);
+    }
     pub fn set_list(&mut self, key: &str, v: Vec<String>) {
         debug_assert!(LISTS.contains(&key), "unknown list pref {key}");
         self.lists.insert(key.to_string(), v);
@@ -132,6 +249,9 @@ impl Prefs {
             .filter_map(|l| {
                 let (k, v) = l.split_once('=')?;
                 let k = k.trim();
+                if string_default(k).is_some() {
+                    return Some((k.to_string(), vec![v.to_string()]));
+                }
                 LISTS.contains(&k).then_some(())?;
                 Some((k.to_string(), v.split(SEP).map(String::from).collect()))
             })
@@ -144,7 +264,7 @@ impl Prefs {
                 let (k, v) = l.split_once('=')?;
                 let k = k.trim();
                 // Unknown keys from older versions are dropped.
-                DEFAULTS.iter().any(|(d, _)| *d == k).then_some(())?;
+                known(k).then_some(())?;
                 Some((k.to_string(), v.trim().parse().ok()?))
             })
             .collect()
@@ -152,6 +272,9 @@ impl Prefs {
 
     pub fn serialize(&self) -> String {
         let mut s: String = DEFAULTS.iter().map(|(k, _)| format!("{}={}\n", k, self.get(k))).collect();
+        for (k, v) in self.map.iter().filter(|(k, _)| !DEFAULTS.iter().any(|(d, _)| d == k)) {
+            s += &format!("{k}={v}\n");
+        }
         for (k, v) in self.lists.iter().filter(|(_, v)| !v.is_empty()) {
             s += &format!("{}={}\n", k, v.join(&SEP.to_string()));
         }
@@ -180,8 +303,18 @@ impl Prefs {
     }
 }
 
+/// Keys stored in the integer map: DEFAULTS plus per-widget options.
+fn known(key: &str) -> bool {
+    DEFAULTS.iter().any(|(d, _)| *d == key) || crate::widgets::opt_default(key).is_some()
+}
+
+/// String prefs: the Text widget format of modules that have a Text widget.
+fn string_default(key: &str) -> Option<&'static str> {
+    crate::engine::MODULES.into_iter().find(|m| crate::widgets::text_key(*m) == key && crate::widgets::catalog(*m).contains(&crate::widgets::Widget::Text)).map(crate::widgets::text_default)
+}
+
 pub fn default(key: &str) -> i32 {
-    DEFAULTS.iter().find(|(k, _)| *k == key).map(|(_, v)| *v).unwrap_or_else(|| {
+    DEFAULTS.iter().find(|(k, _)| *k == key).map(|(_, v)| *v).or_else(|| crate::widgets::opt_default(key)).unwrap_or_else(|| {
         debug_assert!(false, "unknown pref {key}");
         0
     })
@@ -247,6 +380,27 @@ mod tests {
         p.reset();
         assert!(p.list("sensors.list").is_empty());
         assert_eq!(active(Module::Cpu, &p), vec![Widget::Mini]);
+    }
+
+    #[test]
+    fn widget_options_and_text_roundtrip() {
+        let mut p = Prefs::in_memory();
+        assert_eq!(p.get("cpu.wo.line_chart.historyCount"), 60);
+        assert_eq!(p.string("memory.wo.text.format"), "$mem.used/$mem.total ($pressure.value)");
+        p.set("cpu.wo.line_chart.historyCount", 120);
+        p.set_string("gpu.wo.text.format", "GPU $usage\nx");
+        let text = p.serialize();
+        let mut q = Prefs::in_memory();
+        q.map = Prefs::parse(&text);
+        q.lists = Prefs::parse_lists(&text);
+        assert_eq!(q.get("cpu.wo.line_chart.historyCount"), 120);
+        assert_eq!(q.string("gpu.wo.text.format"), "GPU $usage x");
+        q.set_string("gpu.wo.text.format", "");
+        let mut r = Prefs::in_memory();
+        r.lists = Prefs::parse_lists(&q.serialize());
+        assert_eq!(r.string("gpu.wo.text.format"), "", "empty format survives");
+        assert!(Prefs::parse("cpu.wo.mini.bogus=1\ncpu.wo.text.format=x\n").is_empty());
+        assert!(Prefs::parse_lists("cpu.wo.text.format=x\n").is_empty(), "CPU has no Text widget");
     }
 
     #[test]

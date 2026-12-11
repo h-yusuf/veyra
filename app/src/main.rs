@@ -6,11 +6,13 @@
 //!   veyra --write-iconset dir     export the app icon
 #![allow(unused_unsafe, clippy::missing_safety_doc)]
 
+mod clock;
 mod collect;
 mod engine;
 mod ffi;
 mod format;
 mod history;
+mod notify;
 mod prefs;
 mod widgets;
 mod ui;
@@ -44,10 +46,17 @@ fn main() {
     prefs::init(if test { None } else { Some(prefs::default_path()) });
     if test {
         let mut p = prefs::lock();
-        for k in ["cpu", "gpu", "memory", "network", "storage", "sensors", "battery"] {
+        for k in ["cpu", "gpu", "memory", "network", "storage", "sensors", "battery", "clock"] {
             p.set(&format!("{k}.show"), 1);
         }
         p.set("perf.diag", 1);
+        // Developer aid: VEYRA_SHOTS_WIDGETS=all switches every widget on, so the
+        // Widgets tab shots show every widget's options.
+        if std::env::var("VEYRA_SHOTS_WIDGETS").is_ok_and(|v| v == "all") {
+            for m in engine::MODULES {
+                widgets::reorder(m, widgets::catalog(m), &mut p);
+            }
+        }
     }
 
     let mtm = MainThreadMarker::new().expect("must start on the main thread");

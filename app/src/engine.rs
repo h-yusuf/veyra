@@ -30,9 +30,12 @@ pub enum Module {
     Sensors,
     Battery,
     Bluetooth,
+    /// No collector: the time is read when drawn (see `clock`).
+    Clock,
 }
 
-pub const MODULES: [Module; 8] = [
+pub const NMOD: usize = 9;
+pub const MODULES: [Module; NMOD] = [
     Module::Cpu,
     Module::Gpu,
     Module::Memory,
@@ -41,6 +44,7 @@ pub const MODULES: [Module; 8] = [
     Module::Sensors,
     Module::Battery,
     Module::Bluetooth,
+    Module::Clock,
 ];
 
 impl Module {
@@ -54,6 +58,7 @@ impl Module {
             Module::Sensors => "sensors",
             Module::Battery => "battery",
             Module::Bluetooth => "bluetooth",
+            Module::Clock => "clock",
         }
     }
     pub fn title(self) -> &'static str {
@@ -66,6 +71,7 @@ impl Module {
             Module::Sensors => "Sensors",
             Module::Battery => "Battery",
             Module::Bluetooth => "Bluetooth",
+            Module::Clock => "Clock",
         }
     }
     pub fn index(self) -> usize {
@@ -232,8 +238,8 @@ impl State {
 
 #[derive(Clone)]
 pub struct Control {
-    pub show: [bool; 8],
-    pub intervals_ms: [u32; 8],
+    pub show: [bool; NMOD],
+    pub intervals_ms: [u32; NMOD],
     pub popover: Option<Module>,
     /// Module whose live overview the Settings window shows.
     pub viewing: Option<Module>,
@@ -244,6 +250,18 @@ pub struct Control {
     pub public_ip: bool,
     pub history: usize,
     pub paused: bool,
+    /// Paused from Settings (Stats "Pause the Stats"); persists, unlike `paused` (sleep).
+    pub stopped: bool,
+    /// "Update interval for top processes" per module, ms (0 = follow the CPU interval).
+    pub top_ms: [u32; NMOD],
+    /// RAM "Combined processes".
+    pub combined: bool,
+    pub smart: bool,
+    pub smart_ms: u32,
+    /// Internet check interval, ms.
+    pub check_ms: u32,
+    /// "Auto-refresh public IP address", hours (0 = never).
+    pub ip_refresh_h: u32,
     pub lowpower_reduce: bool,
     pub fast: bool,
     pub gen: u64,
@@ -311,10 +329,15 @@ impl Control {
             Coll::Sensors => iv(Module::Sensors),
             Coll::Battery => iv(Module::Battery),
             Coll::Bluetooth => iv(Module::Bluetooth),
-            Coll::Processes => iv(Module::Cpu).max(2000),
-            // Internet probe, one grid cell per probe: every network interval
-            // (1 s default) while the Network popover is open, else every 5 s.
-            Coll::Connectivity => if self.pop() == Some(Module::Network) { iv(Module::Network).max(1000) } else { 5000 },
+            Coll::Processes => match self.pop().map(|m| self.top_ms[m.index()]) {
+                Some(ms) if ms > 0 => ms,
+                _ => iv(Module::Cpu).max(2000),
+            },
+            // Internet probe, one grid cell per probe: the check interval (5 s
+            // default), at most the network interval while the Network popover is open.
+            Coll::Connectivity => {
+                if self.pop() == Some(Module::Network) { iv(Module::Network).max(1000).min(self.check_ms) } else { self.check_ms }
+            }
             Coll::Diagnostics => 2000,
         };
         let ms = if self.fast && c != Coll::Bluetooth { 250 } else { ms.max(250) };
@@ -392,8 +415,11 @@ impl Collectors {
             }
             Coll::Volumes => {
                 let v = self.volumes.sample();
-                // SMART every 30 s, as Stats (Disk_updateSMARTInterval).
-                if self.smart_at.is_none_or(|t| t.elapsed() >= Duration::from_secs(30)) {
+                // SMART at its own interval (Stats Disk_updateSMARTInterval, 30 s default).
+                if !ctl.smart {
+                    self.smart = None;
+                    self.smart_at = None;
+                } else if self.smart_at.is_none_or(|t| t.elapsed() >= Duration::from_millis(ctl.smart_ms as u64)) {
                     self.smart_at = Some(Instant::now());
                     self.smart = crate::collect::smart::root_bsd().and_then(|b| crate::collect::smart::read(&b));
                 }
@@ -419,7 +445,7 @@ impl Collectors {
                 state().bt = b;
             }
             Coll::Processes => {
-                let p = self.procs.sample(top_n);
+                let p = self.procs.sample(top_n, ctl.combined);
                 state().procs = p;
             }
             Coll::Connectivity => {
@@ -427,7 +453,7 @@ impl Collectors {
                     let st = state();
                     (st.net.iface.is_some(), st.net.ip.clone())
                 };
-                let c = self.probe.sample(route, ctl.public_ip, ip.as_deref());
+                let c = self.probe.sample(route, ctl.public_ip, ip.as_deref(), ctl.ip_refresh_h);
                 state().conn = c;
             }
             Coll::Diagnostics => {
@@ -495,15 +521,16 @@ fn run_loop(perf: Vec<bool>) {
     let mut low_power = low_power_enabled();
     let mut lp_checked = Instant::now();
     let mut history = 0usize;
+    let mut notify = crate::notify::Notify::default();
     loop {
         objc2::rc::autoreleasepool(|_| {
             // Sleep: block until woken, then resample everything fresh.
             let ctl = {
                 let mut g = sh.ctl.lock().unwrap_or_else(|e| e.into_inner());
-                if g.paused {
+                if g.paused || g.stopped {
                     cols.nettop.poll(false);
                     state().diag.paused = true;
-                    while g.paused {
+                    while g.paused || g.stopped {
                         g = sh.cv.wait(g).unwrap_or_else(|e| e.into_inner());
                     }
                     state().diag.paused = false;
@@ -512,6 +539,7 @@ fn run_loop(perf: Vec<bool>) {
                 }
                 g.clone()
             };
+            notify.sync(ctl.gen);
             if lp_checked.elapsed() > Duration::from_secs(10) {
                 low_power = low_power_enabled();
                 lp_checked = Instant::now();
@@ -541,6 +569,9 @@ fn run_loop(perf: Vec<bool>) {
                     d.sample_us[i] = if d.samples[i] == 0 { us } else { d.sample_us[i] * 0.8 + us * 0.2 };
                     d.samples[i] += 1;
                     st.seq += 1;
+                    let acts = notify.check(*c, &ctl.show, &st);
+                    drop(st);
+                    crate::notify::post(acts);
                     next[i] = now + ctl.interval(*c, low_power);
                 }
                 wake = wake.min(next[i]);
