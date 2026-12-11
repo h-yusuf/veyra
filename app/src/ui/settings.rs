@@ -193,9 +193,7 @@ pub const ROWS: &[Row] = &[
     Row { pane: CLOCK, tab: Tab::Popup, label: "Calendar", ctl: Ctl::Toggle("clock.calendar") },
     Row { pane: CLOCK, tab: Tab::Popup, label: "Show week numbers", ctl: Ctl::Toggle("clock.weeknumbers") },
     Row { pane: CLOCK, tab: Tab::Popup, label: "Clocks", ctl: Ctl::ClockPopup },
-    Row { pane: APPEARANCE, tab: Tab::Module, label: "Colored usage levels", ctl: Ctl::Toggle("appearance.color") },
-    Row { pane: APPEARANCE, tab: Tab::Module, label: "Show labels", ctl: Ctl::Toggle("appearance.labels") },
-    Row { pane: APPEARANCE, tab: Tab::Module, label: "", ctl: Ctl::Note("Monochrome icons adapt to light and dark menu bars automatically. Colour mode tints elevated and critical levels, and the Pie, Tachometer and Network chart segments.") },
+    Row { pane: APPEARANCE, tab: Tab::Module, label: "", ctl: Ctl::Note("Labels and colours are set per widget, as in Stats: open a module and its Widgets tab. Widgets in \"Monochrome accent\" adapt to light and dark menu bars automatically.") },
     Row { pane: PERFORMANCE, tab: Tab::Module, label: "History length", ctl: Ctl::Choice("perf.history", &[("60 samples", 60), ("120 samples", 120), ("300 samples", 300), ("600 samples", 600)]) },
     Row { pane: PERFORMANCE, tab: Tab::Module, label: "Menu bar refresh", ctl: Ctl::Choice("perf.adaptive", &[("Eco (lowest energy)", 2), ("Balanced", 1), ("Live (every sample)", 0)]) },
     Row { pane: PERFORMANCE, tab: Tab::Module, label: "Usage footer in popovers", ctl: Ctl::Toggle("perf.diag") },
@@ -351,7 +349,7 @@ define_class!(
 
 /// Small NSSwitch, as in Stats. macOS 26+ ignores controlSize on NSSwitch
 /// (always 54x24), so the switch is drawn scaled down via its bounds.
-fn small_switch(mtm: MainThreadMarker, on: bool) -> Retained<NSSwitch> {
+pub(super) fn small_switch(mtm: MainThreadMarker, on: bool) -> Retained<NSSwitch> {
     const K: f64 = 0.72;
     let s = NSSwitch::new(mtm);
     s.setControlSize(NSControlSize::Small);
@@ -370,7 +368,7 @@ fn view<T: objc2::Message + AsRef<NSView>>(v: &T) -> &NSView {
 }
 
 /// Card holding `rows` (label left, control right), separated by hairlines.
-fn card(rows: &[Retained<NSView>], mtm: MainThreadMarker) -> Retained<NSView> {
+pub(super) fn card(rows: &[Retained<NSView>], mtm: MainThreadMarker) -> Retained<NSView> {
     let c: Retained<Card> = unsafe { msg_send![Card::alloc(mtm), initWithFrame: super::draw::rect(0.0, 0.0, 100.0, 40.0)] };
     let stack = NSStackView::new(mtm);
     stack.setOrientation(NSUserInterfaceLayoutOrientation::Vertical);
@@ -396,7 +394,7 @@ fn card(rows: &[Retained<NSView>], mtm: MainThreadMarker) -> Retained<NSView> {
 }
 
 /// One card row: label on the left, control flush right.
-fn line(label: &str, ctl: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
+pub(super) fn line(label: &str, ctl: &NSView, mtm: MainThreadMarker) -> Retained<NSView> {
     let l = NSTextField::labelWithString(&ns(label), mtm);
     l.setContentHuggingPriority_forOrientation(1.0, objc2_app_kit::NSLayoutConstraintOrientation::Horizontal);
     let row = NSStackView::stackViewWithViews(&objc2_foundation::NSArray::from_slice(&[view(&*l), ctl]), mtm);

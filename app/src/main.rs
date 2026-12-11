@@ -50,6 +50,13 @@ fn main() {
             p.set(&format!("{k}.show"), 1);
         }
         p.set("perf.diag", 1);
+        // Developer aid: VEYRA_SHOTS_WIDGETS=all switches every widget on, so the
+        // Widgets tab shots show every widget's options.
+        if std::env::var("VEYRA_SHOTS_WIDGETS").is_ok_and(|v| v == "all") {
+            for m in engine::MODULES {
+                widgets::reorder(m, widgets::catalog(m), &mut p);
+            }
+        }
     }
 
     let mtm = MainThreadMarker::new().expect("must start on the main thread");
