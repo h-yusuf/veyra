@@ -489,17 +489,29 @@ fn low_power_enabled() -> bool {
 }
 
 pub fn start(hw: Hardware, ctl: Control) {
-    let hist = Hist::new(ctl.history);
+    let retention_days = crate::prefs::lock().get("history.retention_days").clamp(1, 7) as usize;
+    let mut hist = Hist::new(ctl.history.max(retention_days * 1440));
+    let persistent = crate::history::Persistent::new(retention_days as u64, !ctl.fast);
+    for sample in persistent.load() {
+        hist.cpu.push(sample.values[0]);
+        hist.gpu.push(sample.values[1]);
+        hist.mem.push(sample.values[2]);
+        hist.net_rx.push(sample.values[3]);
+        hist.net_tx.push(sample.values[4]);
+        hist.disk_r.push(sample.values[5]);
+        hist.disk_w.push(sample.values[6]);
+        hist.temp.push(sample.values[7]);
+    }
     let perf = hw.perf.clone();
     let st = State { hw, h: hist, ..Default::default() };
     let _ = SHARED.set(Shared { state: Mutex::new(st), ctl: Mutex::new(ctl), cv: Condvar::new() });
     std::thread::Builder::new()
         .name("veyra-collector".into())
-        .spawn(move || run_loop(perf))
+        .spawn(move || run_loop(perf, persistent))
         .expect("spawn collector thread");
 }
 
-fn run_loop(perf: Vec<bool>) {
+fn run_loop(perf: Vec<bool>, mut persistent: crate::history::Persistent) {
     let sh = SHARED.get().unwrap();
     let mut cols = Collectors {
         cpu: CpuCollector::new(perf),
@@ -521,7 +533,9 @@ fn run_loop(perf: Vec<bool>) {
     let mut low_power = low_power_enabled();
     let mut lp_checked = Instant::now();
     let mut history = 0usize;
+    let mut retention_days = 0usize;
     let mut notify = crate::notify::Notify::default();
+    let mut last_history_write = std::time::SystemTime::UNIX_EPOCH;
     loop {
         objc2::rc::autoreleasepool(|_| {
             // Sleep: block until woken, then resample everything fresh.
@@ -544,10 +558,15 @@ fn run_loop(perf: Vec<bool>) {
                 low_power = low_power_enabled();
                 lp_checked = Instant::now();
             }
-                        if ctl.history != history {
+            if ctl.history != history {
                 history = ctl.history;
-                state().h.set_cap(history);
             }
+            let selected_retention = crate::prefs::lock().get("history.retention_days").clamp(1, 7) as usize;
+            if selected_retention != retention_days {
+                retention_days = selected_retention;
+                persistent.set_retention_days(retention_days as u64);
+            }
+            state().h.set_cap(history.max(retention_days * 1440));
             let now = Instant::now();
             let mut wake = now + Duration::from_secs(60);
             let mut active = [false; NCOLL];
@@ -578,6 +597,15 @@ fn run_loop(perf: Vec<bool>) {
             }
             {
                 let mut st = state();
+                let now = std::time::SystemTime::now();
+                if st.seq > 0 && now.duration_since(last_history_write).is_ok_and(|elapsed| elapsed >= Duration::from_secs(60)) {
+                    let latest = |ring: &Ring| ring.last().unwrap_or(0.0);
+                    persistent.append(crate::history::Sample {
+                        timestamp: now.duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_secs(),
+                        values: [latest(&st.h.cpu), latest(&st.h.gpu), latest(&st.h.mem), latest(&st.h.net_rx), latest(&st.h.net_tx), latest(&st.h.disk_r), latest(&st.h.disk_w), latest(&st.h.temp)],
+                    });
+                    last_history_write = now;
+                }
                 st.diag.active = active;
                 st.diag.low_power = low_power;
                 st.diag.wakeups += 1;

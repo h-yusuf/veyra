@@ -1,4 +1,91 @@
-//! Bounded ring buffer for metric history. Fixed memory, O(1) push.
+//! Bounded ring buffer and compact on-disk metric history.
+
+use std::fs::{self, OpenOptions};
+use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const SERIES: usize = 8;
+
+#[derive(Clone, Copy)]
+pub struct Sample {
+    pub timestamp: u64,
+    pub values: [f32; SERIES],
+}
+
+pub struct Persistent {
+    path: PathBuf,
+    retention_days: u64,
+    enabled: bool,
+}
+
+impl Persistent {
+    pub fn new(retention_days: u64, enabled: bool) -> Self {
+        let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| "/tmp".into());
+        Self {
+            path: home.join("Library/Application Support/Veyra/history.tsv"),
+            retention_days: retention_days.clamp(1, 7),
+            enabled,
+        }
+    }
+
+    pub fn load(&self) -> Vec<Sample> {
+        if !self.enabled { return Vec::new(); }
+        let Ok(file) = fs::File::open(&self.path) else { return Vec::new() };
+        let cutoff = now().saturating_sub(self.retention_days * 86_400);
+        BufReader::new(file)
+            .lines()
+            .map_while(Result::ok)
+            .filter_map(|line| parse_sample(&line))
+            .filter(|sample| sample.timestamp >= cutoff)
+            .collect()
+    }
+
+    pub fn set_retention_days(&mut self, days: u64) {
+        self.retention_days = days.clamp(1, 7);
+    }
+
+    pub fn append(&self, sample: Sample) {
+        if !self.enabled { return; }
+        if let Some(parent) = self.path.parent() {
+            if fs::create_dir_all(parent).is_err() { return; }
+        }
+        let Ok(mut file) = OpenOptions::new().create(true).append(true).open(&self.path) else { return };
+        let mut line = sample.timestamp.to_string();
+        for value in sample.values { line.push_str(&format!("\t{value}")); }
+        line.push('\n');
+        if file.write_all(line.as_bytes()).is_err() { return; }
+        self.prune();
+    }
+
+    fn prune(&self) {
+        let samples = self.load();
+        let Some(parent) = self.path.parent() else { return };
+        let temp = parent.join("history.tsv.tmp");
+        let Ok(mut file) = fs::File::create(&temp) else { return };
+        for sample in samples {
+            let mut line = sample.timestamp.to_string();
+            for value in sample.values { line.push_str(&format!("\t{value}")); }
+            line.push('\n');
+            if file.write_all(line.as_bytes()).is_err() { return; }
+        }
+        drop(file);
+        let _ = fs::rename(temp, &self.path);
+    }
+}
+
+fn now() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs()
+}
+
+fn parse_sample(line: &str) -> Option<Sample> {
+    let mut fields = line.split('\t');
+    let timestamp = fields.next()?.parse().ok()?;
+    let mut values = [0.0; SERIES];
+    for value in &mut values { *value = fields.next()?.parse().ok()?; }
+    if fields.next().is_some() { return None; }
+    Some(Sample { timestamp, values })
+}
 
 #[derive(Clone, Default)]
 pub struct Ring {
@@ -25,7 +112,6 @@ impl Ring {
         self.data.len()
     }
 
-    #[cfg(test)]
     pub fn last(&self) -> Option<f32> {
         if self.data.is_empty() {
             None

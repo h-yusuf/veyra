@@ -286,6 +286,8 @@ pub const ROWS: &[Row] = &[
     Row { pane: CLOCK, tab: Tab::Popup, label: "Clocks", ctl: Ctl::ClockPopup },
     Row { pane: APPEARANCE, tab: Tab::Module, label: "", ctl: Ctl::Note("Labels and colours are set per widget, as in Stats: open a module and its Widgets tab. Widgets in \"Monochrome accent\" adapt to light and dark menu bars automatically.") },
     Row { pane: PERFORMANCE, tab: Tab::Module, label: "History length", ctl: Ctl::Choice("perf.history", &[("60 samples", 60), ("120 samples", 120), ("300 samples", 300), ("600 samples", 600)]) },
+    Row { pane: PERFORMANCE, tab: Tab::Module, label: "Saved history", ctl: Ctl::Choice("history.retention_days", &[("24 hours", 1), ("3 days", 3), ("7 days", 7)]) },
+    Row { pane: PERFORMANCE, tab: Tab::Module, label: "", ctl: Ctl::Note("Metric history is sampled once a minute and kept on this Mac. Older samples are removed automatically.") },
     Row { pane: PERFORMANCE, tab: Tab::Module, label: "Menu bar refresh", ctl: Ctl::Choice("perf.adaptive", &[("Eco (lowest energy)", 2), ("Balanced", 1), ("Live (every sample)", 0)]) },
     Row { pane: PERFORMANCE, tab: Tab::Module, label: "Usage footer in popovers", ctl: Ctl::Toggle("perf.diag") },
     Row { pane: PERFORMANCE, tab: Tab::Module, label: "", ctl: Ctl::Note("Sampling always runs at the chosen intervals and popovers always update live. Each menu bar repaint costs macOS about 17 ms of CPU, so Eco repaints only on large changes (at least every 15 s), Balanced on visible changes (at least every 5 s), Live on every change.") },

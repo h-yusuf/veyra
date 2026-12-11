@@ -144,6 +144,7 @@ pub const DEFAULTS: &[(&str, i32)] = &[
     ("clock.calendar", 1),
     ("clock.weeknumbers", 0),
     ("perf.history", 120),
+    ("history.retention_days", 1),
     ("perf.diag", 0),
     ("perf.adaptive", 2),
     // Notifications (Stats Modules/*/notifications.swift): `x.n.k` on/off, `x.n.k.v` value.

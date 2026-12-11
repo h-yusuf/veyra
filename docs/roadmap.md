@@ -14,7 +14,8 @@ build the Veyra-only features below.
 ## 2. Beyond Stats (approved ideas, after parity)
 
 All modules
-- History saved to disk (24 h to 7 days), survives restarts.
+- [x] Metric history saved to disk and restored after restart, with a Settings control for 24-hour, 3-day, or 7-day retention.
+- [ ] Review long-range chart presentation.
 - "Why" explanations linking modules (e.g. fan up because a process is hot).
 
 CPU
