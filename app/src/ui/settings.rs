@@ -1027,6 +1027,8 @@ pub fn open(mtm: MainThreadMarker) {
         NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
         w.makeKeyAndOrderFront(None);
     }
+    // show_pane ran before the window was visible: re-time the clock for the overview.
+    menubar::schedule_clock();
 }
 
 /// Called from the refresh timer: keep the live diagnostics text current.

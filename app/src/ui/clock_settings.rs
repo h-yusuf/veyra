@@ -87,6 +87,10 @@ define_class!(
 
         #[unsafe(method(clockDelete:))]
         fn delete(&self, b: &NSButton) {
+            // Commit a field still being edited while its row tag is valid.
+            if let Some(w) = b.window() {
+                w.makeFirstResponder(None);
+            }
             let i = b.tag() as usize;
             edit(self.mtm(), |v| {
                 if i < v.len() {

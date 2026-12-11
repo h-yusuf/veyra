@@ -84,10 +84,16 @@ pub fn set_list(p: &mut Prefs, v: &[Clock]) {
     p.set_list(LIST, v.iter().map(Clock::encode).collect());
 }
 
-/// Seconds east of GMT for Stats' offset keys ("-4:30", "5:45", "0"); None otherwise.
+/// Seconds east of GMT for Stats' offset keys ("-4:30", "5:45", "0"); None
+/// when neither part is a number. Like Stats, a part that fails to parse counts as 0.
 pub fn offset_secs(tz: &str) -> Option<i64> {
-    let (h, m) = tz.split_once(':').unwrap_or((tz, "0"));
-    let (h, m): (i64, i64) = (h.parse().ok()?, m.parse().ok()?);
+    let mut parts = tz.split(':');
+    let h: Option<i64> = parts.next().and_then(|s| s.parse().ok());
+    let m: Option<i64> = parts.next().and_then(|s| s.parse().ok());
+    if h.is_none() && m.is_none() {
+        return None;
+    }
+    let (h, m) = (h.unwrap_or(0), m.unwrap_or(0));
     // Stats gives the minutes the hour's sign ("-4:30" = -4 h 30 min).
     Some(h * 3600 + if h < 0 { -m * 60 } else { m * 60 })
 }
@@ -150,21 +156,15 @@ fn civil_from_days(z: i64) -> (i32, u32, u32) {
 }
 
 /// Stats CalendarView weeks for a month: (year, month, day) per cell, padded
-/// with the neighbouring months. `first_weekday`: 1 = Sunday … 7 = Saturday.
+/// with the neighbouring months; always six weeks. `first_weekday`: 1 = Sunday … 7 = Saturday.
 pub fn month_grid(year: i32, month: u32, first_weekday: u32) -> Vec<[(i32, u32, u32); 7]> {
     let first = days_from_civil(year, month, 1);
-    let (ny, nm) = if month == 12 { (year + 1, 1) } else { (year, month + 1) };
-    let days = days_from_civil(ny, nm, 1) - first;
     // 1970-01-01 was a Thursday (weekday 5).
     let weekday = (first + 4).rem_euclid(7) + 1;
     let lead = (weekday + 7 - first_weekday as i64) % 7;
     // Stats always closes with a padded week (a full one when the month ends
-    // flush), then adds one more week when that makes fewer than six.
-    let mut weeks = (lead + days) / 7 + 1;
-    if weeks < 6 {
-        weeks += 1;
-    }
-    (0..weeks).map(|w| std::array::from_fn(|i| civil_from_days(first - lead + w * 7 + i as i64))).collect()
+    // flush), then tops up once when under six: that is always six weeks.
+    (0..6).map(|w| std::array::from_fn(|i| civil_from_days(first - lead + w * 7 + i as i64))).collect()
 }
 
 pub fn now_unix() -> f64 {
@@ -177,17 +177,13 @@ pub fn until_next(unix: f64, seconds: bool) -> f64 {
     step - unix.rem_euclid(step)
 }
 
-/// Stats `TimeZone(from:)`: identifier, "local", offset key, else local.
+/// Stats `TimeZone(from:)`: identifier, "local", else an offset key (GMT when unparsable).
 pub fn time_zone(tz: &str) -> Retained<NSTimeZone> {
-    if tz != "local" {
-        if let Some(z) = NSTimeZone::timeZoneWithName(&NSString::from_str(tz)) {
-            return z;
-        }
-        if let Some(s) = offset_secs(tz) {
-            return NSTimeZone::timeZoneForSecondsFromGMT(s as isize);
-        }
+    if tz == "local" {
+        return NSTimeZone::localTimeZone();
     }
-    NSTimeZone::localTimeZone()
+    NSTimeZone::timeZoneWithName(&NSString::from_str(tz))
+        .unwrap_or_else(|| NSTimeZone::timeZoneForSecondsFromGMT(offset_secs(tz).unwrap_or(0) as isize))
 }
 
 /// Seconds east of GMT of `tz` at `unix`.
@@ -359,8 +355,9 @@ mod tests {
         assert_eq!(format_at("HH:mm", "-4:30", "gregorian", t), "09:15");
         assert_eq!(format_at("HH:mm 'h'", "5:45", "gregorian", t), "19:30 h");
         assert_eq!(format_at("yyyy", "0", "buddhist", t), "2566");
-        // Unknown zone keys fall back to local, like Stats.
-        assert_eq!(zone_offset("Nowhere/Atlantis", t), zone_offset("local", t));
+        // Stats TimeZone(from:): unparsable keys end up at GMT, partial ones keep the hour.
+        assert_eq!(zone_offset("Nowhere/Atlantis", t), 0);
+        assert_eq!(zone_offset("5:xx", t), 18000);
         assert_eq!(zone_offset("Asia/Kolkata", t), 19800);
     }
 

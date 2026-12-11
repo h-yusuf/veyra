@@ -33,7 +33,7 @@ same values in machine-readable form.
 ## Menu bar
 
 * One `NSStatusItem` per module, created right-to-left so the default order is
-  CPU, GPU, RAM, Network, Storage, Temperature, Battery, Bluetooth; each has an
+  CPU, GPU, RAM, Network, Storage, Temperature, Battery, Bluetooth, Clock; each has an
   autosave name so ⌘-drag reordering is remembered by macOS.
 * Widgets are 22 pt tall bitmaps; template (monochrome) by default.
 * **Menu bar refresh policy (Settings → Performance), default Eco.** Every
@@ -48,6 +48,13 @@ same values in machine-readable form.
   Sampling always runs at the module intervals; popovers always draw live.
 * Item width grows immediately, shrinks only when ≥ 6 pt narrower (avoids
   menu bar relayouts).
+* **Clock** (off by default, Stack widget; after Bluetooth). No collector and no
+  shared-timer interval: a one-shot timer fires 5 ms after the next boundary
+  (tolerance 50 ms), only while a clock is on screen — every second when an
+  enabled menu bar format shows seconds or the Clock popup / overview is open,
+  else every minute. The item repaints only when its text changes. Formats are
+  Unicode date patterns (default `yyyy-MM-dd HH:mm:ss`); up to 64 cached
+  formatters. Popup: 30 pt calendar rows (6 weeks), 50 pt clock cards.
 
 Styles: CPU — percentage, line chart, chart + percentage, vertical bar,
 horizontal bar, per-core bars. GPU/Memory — the first five. Memory value —
