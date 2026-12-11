@@ -61,7 +61,7 @@ define_class!(
                     continue;
                 }
                 let Some(g) = glyph::build(*m, &st, &p) else { continue };
-                let img = glyph::image(g, true);
+                let img = glyph::image(g);
                 let w = img.size().width;
                 x -= w;
                 img.drawInRect(rect(x, 4.0, w, glyph::H));
@@ -75,7 +75,7 @@ define_class!(
                 let mut x = 100.0;
                 for w in widgets::catalog(*m) {
                     let Some(g) = glyph::widget(*m, *w, &st, &p) else { continue };
-                    let img = glyph::image(g, true);
+                    let img = glyph::image(g);
                     let iw = img.size().width;
                     img.drawInRect(rect(x, y, iw, glyph::H));
                     x += iw + 18.0;
@@ -210,7 +210,7 @@ pub fn self_test(mtm: MainThreadMarker, path: PathBuf) {
 
         // act: click the CPU menu bar item, toggle a module, persist preferences.
         {
-            let button = UI.with(|u| u.borrow().as_ref().and_then(|u| u.items[Module::Cpu.index()].button(mtm)));
+            let button = UI.with(|u| u.borrow().as_ref().and_then(|u| u.slots[Module::Cpu.index()].first().and_then(|s| s.item.button(mtm))));
             if let Some(b) = &button {
                 unsafe { b.performClick(None) };
             }
@@ -241,13 +241,32 @@ pub fn self_test(mtm: MainThreadMarker, path: PathBuf) {
 
         // widgets: add / reorder / remove on CPU and watch the real menu bar item follow.
         {
-            let width = || UI.with(|u| u.borrow().as_ref().and_then(|u| u.items[Module::Cpu.index()].button(mtm)).and_then(|b| b.image()).map(|i| i.size().width).unwrap_or(0.0));
+            // Total width of the CPU module's visible items, and how many there are.
+            let items = || {
+                UI.with(|u| {
+                    u.borrow().as_ref().map_or((0.0, 0), |u| {
+                        let imgs: Vec<f64> = u.slots[Module::Cpu.index()]
+                            .iter()
+                            .filter(|s| s.item.isVisible())
+                            .filter_map(|s| s.item.button(mtm).and_then(|b| b.image()).map(|i| i.size().width))
+                            .collect();
+                        (imgs.iter().sum::<f64>(), imgs.len())
+                    })
+                })
+            };
+            let width = || items().0;
             let shown = || UI.with(|u| u.borrow().as_ref().map(|u| u.shown[Module::Cpu.index()]).unwrap_or(false));
             let saved: Vec<(String, i32)> = widgets::catalog(Module::Cpu).iter().map(|w| (widgets::pref_key(Module::Cpu, *w), prefs::lock().get(&widgets::pref_key(Module::Cpu, *w)))).collect();
             let w0 = width();
             widgets::set_active(Module::Cpu, Widget::LineChart, true, &mut prefs::lock());
             menubar::apply_prefs(mtm);
-            let w1 = width();
+            let (w1, separate) = items();
+            // Stats "Merge widgets": one item holding both.
+            prefs::lock().set("cpu.oneview", 1);
+            menubar::apply_prefs(mtm);
+            let (w_merged, merged) = items();
+            prefs::lock().set("cpu.oneview", 0);
+            menubar::apply_prefs(mtm);
             widgets::reorder(Module::Cpu, &[Widget::LineChart, Widget::Mini], &mut prefs::lock());
             let parsed = Prefs::parse(&prefs::lock().serialize());
             let mut order: Vec<(i32, Widget)> = widgets::catalog(Module::Cpu).iter().map(|w| (parsed.get(&widgets::pref_key(Module::Cpu, *w)).copied().unwrap_or(0), *w)).filter(|(n, _)| *n > 0).collect();
@@ -265,8 +284,8 @@ pub fn self_test(mtm: MainThreadMarker, path: PathBuf) {
             let restored = shown() && (width() - w0).abs() < 0.5;
             steps.push(Step {
                 step: "widgets",
-                passed: w0 > 4.0 && w1 > w0 && order == [Widget::LineChart, Widget::Mini] && hidden && restored,
-                detail: format!("CPU item width {w0:.0} -> {w1:.0} after adding Line chart; order after reorder {order:?}; all widgets off hides item: {hidden}; restored: {restored}"),
+                passed: w0 > 4.0 && w1 > w0 && separate == 2 && merged == 1 && w_merged > w1 && order == [Widget::LineChart, Widget::Mini] && hidden && restored,
+                detail: format!("CPU width {w0:.0} -> {w1:.0} in {separate} items after adding Line chart; merged: {merged} item, {w_merged:.0} wide; order after reorder {order:?}; all widgets off hides item: {hidden}; restored: {restored}"),
             });
         }
 
@@ -279,7 +298,7 @@ pub fn self_test(mtm: MainThreadMarker, path: PathBuf) {
                         MODULES
                             .iter()
                             .filter(|m| u.shown[m.index()])
-                            .filter(|m| u.items[m.index()].button(mtm).and_then(|b| b.image()).is_some_and(|i| i.size().width > 4.0))
+                            .filter(|m| u.slots[m.index()].iter().any(|s| s.item.button(mtm).and_then(|b| b.image()).is_some_and(|i| i.size().width > 4.0)))
                             .map(|m| m.title().to_string())
                             .collect()
                     })

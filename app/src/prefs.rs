@@ -8,8 +8,6 @@ use std::sync::{Mutex, MutexGuard, OnceLock};
 pub const DEFAULTS: &[(&str, i32)] = &[
     ("general.dock", 0),
     ("general.lowpower", 1),
-    ("appearance.labels", 1),
-    ("appearance.color", 0),
     ("appearance.compact", 0),
     ("cpu.show", 1),
     ("cpu.w.label", 0),
@@ -90,6 +88,21 @@ pub const DEFAULTS: &[(&str, i32)] = &[
     ("perf.history", 120),
     ("perf.diag", 0),
     ("perf.adaptive", 2),
+    // Widgets tab: Text widget slots and Stats "Merge widgets" (oneView, off by default).
+    // Per-widget options (`<module>.wo.<widget>.<option>`) come from `widgets::options`.
+    ("gpu.w.text", 0),
+    ("memory.w.text", 0),
+    ("storage.w.text", 0),
+    ("network.w.text", 0),
+    ("battery.w.text", 0),
+    ("cpu.oneview", 0),
+    ("gpu.oneview", 0),
+    ("memory.oneview", 0),
+    ("storage.oneview", 0),
+    ("network.oneview", 0),
+    ("battery.oneview", 0),
+    ("sensors.oneview", 0),
+    ("bluetooth.oneview", 0),
 ];
 
 /// String-list prefs (selected sensors / devices), stored joined by US (0x1f).
@@ -123,6 +136,18 @@ impl Prefs {
     pub fn list(&self, key: &str) -> Vec<String> {
         self.lists.get(key).cloned().unwrap_or_default()
     }
+    /// String pref (Text widget format); its default until set.
+    pub fn string(&self, key: &str) -> String {
+        match self.lists.get(key) {
+            Some(v) => v.join(""),
+            None => string_default(key).unwrap_or_default().to_string(),
+        }
+    }
+    pub fn set_string(&mut self, key: &str, v: &str) {
+        debug_assert!(string_default(key).is_some(), "unknown string pref {key}");
+        // Single line: the file is line based and the list separator never appears in typed text.
+        self.lists.insert(key.to_string(), vec![v.replace(['\n', '\r', SEP], " ")]);
+    }
     pub fn set_list(&mut self, key: &str, v: Vec<String>) {
         debug_assert!(LISTS.contains(&key), "unknown list pref {key}");
         self.lists.insert(key.to_string(), v);
@@ -132,6 +157,9 @@ impl Prefs {
             .filter_map(|l| {
                 let (k, v) = l.split_once('=')?;
                 let k = k.trim();
+                if string_default(k).is_some() {
+                    return Some((k.to_string(), vec![v.to_string()]));
+                }
                 LISTS.contains(&k).then_some(())?;
                 Some((k.to_string(), v.split(SEP).map(String::from).collect()))
             })
@@ -144,7 +172,7 @@ impl Prefs {
                 let (k, v) = l.split_once('=')?;
                 let k = k.trim();
                 // Unknown keys from older versions are dropped.
-                DEFAULTS.iter().any(|(d, _)| *d == k).then_some(())?;
+                known(k).then_some(())?;
                 Some((k.to_string(), v.trim().parse().ok()?))
             })
             .collect()
@@ -152,6 +180,9 @@ impl Prefs {
 
     pub fn serialize(&self) -> String {
         let mut s: String = DEFAULTS.iter().map(|(k, _)| format!("{}={}\n", k, self.get(k))).collect();
+        for (k, v) in self.map.iter().filter(|(k, _)| !DEFAULTS.iter().any(|(d, _)| d == k)) {
+            s += &format!("{k}={v}\n");
+        }
         for (k, v) in self.lists.iter().filter(|(_, v)| !v.is_empty()) {
             s += &format!("{}={}\n", k, v.join(&SEP.to_string()));
         }
@@ -180,8 +211,18 @@ impl Prefs {
     }
 }
 
+/// Keys stored in the integer map: DEFAULTS plus per-widget options.
+fn known(key: &str) -> bool {
+    DEFAULTS.iter().any(|(d, _)| *d == key) || crate::widgets::opt_default(key).is_some()
+}
+
+/// String prefs: the Text widget format of modules that have a Text widget.
+fn string_default(key: &str) -> Option<&'static str> {
+    crate::engine::MODULES.into_iter().find(|m| crate::widgets::text_key(*m) == key && crate::widgets::catalog(*m).contains(&crate::widgets::Widget::Text)).map(crate::widgets::text_default)
+}
+
 pub fn default(key: &str) -> i32 {
-    DEFAULTS.iter().find(|(k, _)| *k == key).map(|(_, v)| *v).unwrap_or_else(|| {
+    DEFAULTS.iter().find(|(k, _)| *k == key).map(|(_, v)| *v).or_else(|| crate::widgets::opt_default(key)).unwrap_or_else(|| {
         debug_assert!(false, "unknown pref {key}");
         0
     })
@@ -247,6 +288,27 @@ mod tests {
         p.reset();
         assert!(p.list("sensors.list").is_empty());
         assert_eq!(active(Module::Cpu, &p), vec![Widget::Mini]);
+    }
+
+    #[test]
+    fn widget_options_and_text_roundtrip() {
+        let mut p = Prefs::in_memory();
+        assert_eq!(p.get("cpu.wo.line_chart.historyCount"), 60);
+        assert_eq!(p.string("memory.wo.text.format"), "$mem.used/$mem.total ($pressure.value)");
+        p.set("cpu.wo.line_chart.historyCount", 120);
+        p.set_string("gpu.wo.text.format", "GPU $usage\nx");
+        let text = p.serialize();
+        let mut q = Prefs::in_memory();
+        q.map = Prefs::parse(&text);
+        q.lists = Prefs::parse_lists(&text);
+        assert_eq!(q.get("cpu.wo.line_chart.historyCount"), 120);
+        assert_eq!(q.string("gpu.wo.text.format"), "GPU $usage x");
+        q.set_string("gpu.wo.text.format", "");
+        let mut r = Prefs::in_memory();
+        r.lists = Prefs::parse_lists(&q.serialize());
+        assert_eq!(r.string("gpu.wo.text.format"), "", "empty format survives");
+        assert!(Prefs::parse("cpu.wo.mini.bogus=1\ncpu.wo.text.format=x\n").is_empty());
+        assert!(Prefs::parse_lists("cpu.wo.text.format=x\n").is_empty(), "CPU has no Text widget");
     }
 
     #[test]

@@ -64,11 +64,19 @@ fn sep_index(slots: &[Slot]) -> usize {
 }
 
 /// Live glyph; sample data when the live snapshot has nothing to show, so every
-/// catalog widget always has a tile (Stack with nothing ticked gets a sample value).
-fn preview(m: Module, w: Widget, st: &engine::State, p: &Prefs) -> Glyph {
-    glyph::widget(m, w, st, p)
-        .or_else(|| glyph::widget(m, w, &glyph::sample(), p))
-        .unwrap_or_else(|| Glyph::Stack(vec![(String::new(), if m == Module::Bluetooth { "80%" } else { "48°" }.into())]))
+/// catalog widget always has a tile (Stack with nothing ticked and an empty Text
+/// widget get Stats' preview values).
+pub(super) fn preview(m: Module, w: Widget, st: &engine::State, p: &Prefs) -> Glyph {
+    glyph::widget(m, w, st, p).or_else(|| glyph::widget(m, w, &glyph::sample(), p)).unwrap_or_else(|| match w {
+        Widget::Text => Glyph::Text("Text".into()),
+        _ => Glyph::Stack {
+            items: vec![(String::new(), if m == Module::Bluetooth { "80%" } else { "48°" }.into())],
+            mode: 0,
+            mono_font: false,
+            align: 0,
+            fixed: false,
+        },
+    })
 }
 
 fn draw_image(img: &NSImage, r: NSRect, alpha: f64) {
@@ -290,7 +298,7 @@ impl Strip {
             // Tiles are white in both modes, so previews render against Aqua.
             let tile = |w: Widget| {
                 let g = preview(m, w, &st, &p);
-                Slot::Tile { w, rgb: glyph::bitmap(&g, true, &aqua) }
+                Slot::Tile { w, rgb: glyph::bitmap(&g, &aqua) }
             };
             let on = widgets::active(m, &p);
             let mut v: Vec<Slot> = on.iter().map(|&w| tile(w)).collect();
