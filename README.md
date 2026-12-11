@@ -63,6 +63,21 @@ Developer options:
 
 Checks use in-memory preferences and never touch your saved settings.
 
+## Download site
+
+Open [site/index.html](site/index.html) for a local preview. The site includes
+the DMG, fonts, and artwork. The aquarium adapts the supplied *Lost at sea*
+reference. Third-party licenses live in [site/assets](site/assets).
+
+In [Cloudflare Pages](https://developers.cloudflare.com/pages/get-started/git-integration/),
+import `h-yusuf/veyra` with production branch `main`. Choose no framework,
+leave the build command and root directory blank, and set the build output
+directory to `site`.
+
+For a new release, run `./app/scripts/package.sh` on an Apple Silicon Mac.
+Copy the DMG from `app/dist/` into `site/`, update the download link in
+`site/index.html` to match, and commit the site changes with the new DMG.
+
 ## Architecture
 
 ```

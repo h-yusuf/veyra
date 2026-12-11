@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Download Veyra, a lightweight menu bar system monitor for Apple Silicon Macs.">
+  <meta name="theme-color" content="#080f11">
+  <title>Download Veyra for macOS</title>
+  <link rel="icon" href="assets/veyra.png" type="image/png">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="assets/three-r128.min.js"></script>
+  <script defer src="aquarium.js"></script>
+</head>
+<body>
+  <canvas id="scene" aria-hidden="true"></canvas>
+  <canvas id="cracks" aria-hidden="true"></canvas>
+
+  <header class="header">
+    <div class="brand"><img src="assets/veyra.png" width="36" height="36" alt="">Veyra</div>
+    <a class="source" href="https://github.com/h-yusuf/veyra">GitHub <span aria-hidden="true">↗</span></a>
+  </header>
+
+  <main class="hero">
+    <h1>Veyra for Mac</h1>
+    <p class="description">A lightweight system monitor for your menu bar.</p>
+    <a class="download" id="download" href="Veyra-1.0.0-arm64.dmg" download aria-describedby="requirements">
+      <span class="download-icon" aria-hidden="true">↓</span> Download Veyra
+    </a>
+    <p class="requirements" id="requirements">DMG · Apple Silicon · macOS 13+</p>
+  </main>
+
+  <aside class="hud" id="controls" aria-label="Aquarium controls" hidden>
+    <p class="hint" id="hint" aria-live="polite">Drag the tank. <b>Shake it.</b></p>
+    <div class="buttons">
+      <button id="shakeBtn" type="button">Shake</button>
+      <button id="winterBtn" type="button" aria-pressed="false">Winter edition</button>
+    </div>
+  </aside>
+</body>
+</html>
