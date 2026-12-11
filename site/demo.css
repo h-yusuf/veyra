@@ -1,0 +1,131 @@
+body.demo {
+  background: #080f11;
+}
+
+.demo-wrap {
+  width: min(1100px, 100% - var(--margin) * 2);
+  margin-inline: auto;
+}
+
+.demo .header {
+  position: static;
+  min-height: 76px;
+  padding-block-start: env(safe-area-inset-top);
+  pointer-events: auto;
+}
+
+.demo .brand {
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.demo-intro {
+  padding-block: clamp(30px, 5vw, 72px) clamp(24px, 4vw, 52px);
+}
+
+.demo-intro h1 {
+  font-size: clamp(56px, 9vw, 108px);
+}
+
+.demo-intro p, .module-panel p, .widgets-section p:not(.requirements) {
+  max-width: 49ch;
+  margin-block: 16px 0;
+  color: var(--muted);
+  font-size: 17px;
+}
+
+.demo-intro p { font-size: 18px; }
+
+.demo h2, .demo h3 {
+  margin: 0;
+  font: italic 400 clamp(34px, 5vw, 52px)/1 "Instrument Serif", Georgia, serif;
+}
+
+.module-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 24px;
+  margin-block-end: 16px;
+}
+
+.menu-bar-shot {
+  display: block;
+  width: min(100%, 548px);
+  height: auto;
+  border-radius: 9px;
+}
+
+.module-gallery {
+  padding: clamp(16px, 3vw, 32px);
+  border-radius: 22px;
+  background: #122124;
+}
+
+.module-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block-end: 24px;
+}
+
+.module-list a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding-inline: 14px;
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+}
+
+.module-list [aria-selected="true"] {
+  --glass-tint: rgba(93, 232, 206, .3);
+  --glass-hover: rgba(93, 232, 206, .42);
+  --glass-solid: #1a5551;
+  --glass-rim: #9ffff4a3;
+  --glass-ink: #edfffa;
+}
+
+.module-panel, .widgets-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: clamp(24px, 5vw, 76px);
+  align-items: center;
+}
+
+.module-panel + .module-panel {
+  margin-block-start: 40px;
+}
+
+.module-panel[hidden] { display: none; }
+
+.module-panel img, .widgets-section img {
+  display: block;
+  width: min(100%, 360px);
+  height: auto;
+  max-height: 415px;
+  object-fit: contain;
+  justify-self: center;
+  border-radius: 12px;
+}
+
+.module-gallery.is-interactive .module-panel {
+  min-height: 415px;
+  margin: 0;
+}
+
+.widgets-section {
+  padding-block: clamp(48px, 9vw, 116px);
+}
+
+.widgets-section img { max-height: none; }
+.widgets-section .download { margin-block-start: 26px; }
+
+@media (max-width: 640px) {
+  .module-panel, .widgets-section { grid-template-columns: minmax(0, 1fr); }
+  .module-panel img, .widgets-section img { width: min(100%, 340px); }
+  .module-gallery.is-interactive .module-panel { min-height: 0; }
+}

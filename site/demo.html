@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Explore Veyra’s macOS menu bar widgets, live popovers, and widget settings.">
+  <meta name="theme-color" content="#080f11">
+  <title>Veyra menu bar demo</title>
+  <link rel="icon" href="assets/veyra.png" type="image/png">
+  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="demo.css">
+  <script defer src="demo.js"></script>
+</head>
+<body class="demo">
+  <header class="header demo-wrap">
+    <a class="brand" href="index.html"><img src="assets/veyra.png" width="36" height="36" alt="">Veyra</a>
+    <nav class="header-actions" aria-label="Main">
+      <a class="source glass" href="index.html">Download <span aria-hidden="true">↗</span></a>
+    </nav>
+  </header>
+
+  <main class="demo-wrap">
+    <div class="demo-intro">
+      <h1>Inside Veyra</h1>
+      <p>Preview Veyra’s macOS menu bar widgets. Choose a module to see its popover or settings.</p>
+    </div>
+
+    <section class="module-section" aria-labelledby="modules-title">
+      <div class="module-heading">
+        <h2 id="modules-title">Menu bar modules</h2>
+        <img class="menu-bar-shot" src="assets/demo/menu-bar.webp" width="976" height="60" alt="Veyra menu bar widgets showing CPU, GPU, RAM, network speeds, disk use, temperature, battery, and a clock.">
+      </div>
+      <div class="module-gallery">
+        <nav class="module-list" aria-labelledby="modules-title">
+          <a class="glass" href="#cpu">CPU</a>
+          <a class="glass" href="#gpu">GPU</a>
+          <a class="glass" href="#ram">RAM</a>
+          <a class="glass" href="#disk">Disk</a>
+          <a class="glass" href="#network">Network</a>
+          <a class="glass" href="#battery">Battery</a>
+          <a class="glass" href="#sensors">Sensors</a>
+          <a class="glass" href="#bluetooth">Bluetooth</a>
+          <a class="glass" href="#clock">Clock</a>
+        </nav>
+        <div class="module-panels">
+          <article class="module-panel" id="cpu">
+            <div>
+              <h3>CPU</h3>
+              <p>See total load, temperature, and usage history. Per-core bars show how work is split between performance and efficiency cores.</p>
+            </div>
+            <img src="assets/demo/cpu.webp" width="600" height="644" alt="CPU popover with a usage ring, temperature, history chart, and eight per-core bars.">
+          </article>
+          <article class="module-panel" id="gpu">
+            <div>
+              <h3>GPU</h3>
+              <p>Check graphics utilization and see renderer load, tiler load, and memory use when your Mac reports them.</p>
+            </div>
+            <img src="assets/demo/gpu.webp" width="559" height="386" loading="lazy" alt="GPU settings overview with current utilization, a history chart, and graphics metrics.">
+          </article>
+          <article class="module-panel" id="ram">
+            <div>
+              <h3>RAM</h3>
+              <p>Check memory pressure and swap, then see how much RAM is used by apps, wired memory, and compressed memory.</p>
+            </div>
+            <img src="assets/demo/ram.webp" width="600" height="890" loading="lazy" alt="RAM popover with a usage ring, memory pressure, swap, and a breakdown of memory use.">
+          </article>
+          <article class="module-panel" id="disk">
+            <div>
+              <h3>Disk</h3>
+              <p>See free and used space alongside live read and write speeds. The mirrored chart shows how disk activity changes over time.</p>
+            </div>
+            <img src="assets/demo/disk.webp" width="600" height="726" loading="lazy" alt="Disk popover with storage capacity, read and write rates, and a two-sided activity chart.">
+          </article>
+          <article class="module-panel" id="network">
+            <div>
+              <h3>Network</h3>
+              <p>Watch uploads and downloads, check latency and jitter, or use the State widget to show a single connection dot in the menu bar.</p>
+            </div>
+            <img src="assets/demo/network.webp" width="600" height="690" loading="lazy" alt="Network popover with upload and download rates, latency and jitter, and connectivity history.">
+          </article>
+          <article class="module-panel" id="battery">
+            <div>
+              <h3>Battery</h3>
+              <p>See your charge level and power draw. The health section shows maximum capacity, cycle count, and temperature when available.</p>
+            </div>
+            <img src="assets/demo/battery.webp" width="600" height="654" loading="lazy" alt="Battery popover showing charge, power adapter, capacity, and cycle count.">
+          </article>
+          <article class="module-panel" id="sensors">
+            <div>
+              <h3>Sensors</h3>
+              <p>Read temperatures, power, and voltages reported by your Mac. Fan readouts appear on models that have fans.</p>
+            </div>
+            <img src="assets/demo/sensors.webp" width="571" height="550" loading="lazy" alt="Sensors settings overview with temperature, power, voltage, and current readings.">
+          </article>
+          <article class="module-panel" id="bluetooth">
+            <div>
+              <h3>Bluetooth</h3>
+              <p>Choose how to show compatible Bluetooth devices and their battery levels in the menu bar.</p>
+            </div>
+            <img src="assets/demo/bluetooth.webp" width="559" height="600" loading="lazy" alt="Bluetooth Widgets tab with Stack and Icon previews and Stack display settings.">
+          </article>
+          <article class="module-panel" id="clock">
+            <div>
+              <h3>Clock</h3>
+              <p>Keep time zones in the menu bar and open the popover for a calendar and your saved clocks.</p>
+            </div>
+            <img src="assets/demo/clock.webp" width="600" height="764" loading="lazy" alt="Clock popover with a monthly calendar and a local clock.">
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="widgets-section" aria-labelledby="widgets-title">
+      <div>
+        <h2 id="widgets-title">Make the menu bar yours</h2>
+        <p>Choose a compact number, a chart, or an icon. Turn on several widgets in one module, drag them into order, and merge them into one menu bar item if you prefer.</p>
+        <a class="download glass" href="Veyra-1.0.0-arm64.dmg" download aria-describedby="demo-requirements">
+          <span class="download-icon" aria-hidden="true">↓</span> Download Veyra
+        </a>
+        <p class="requirements" id="demo-requirements">DMG · Apple Silicon · macOS 13+</p>
+      </div>
+      <img src="assets/demo/widgets.webp" width="559" height="600" loading="lazy" alt="CPU Widgets tab showing selectable previews, the Merge widgets switch, and per-widget options.">
+    </section>
+  </main>
+</body>
+</html>

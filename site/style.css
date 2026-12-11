@@ -61,6 +61,11 @@ body {
   font-weight: 600;
 }
 
+.header-actions {
+  display: flex;
+  gap: 8px;
+}
+
 .source {
   display: inline-flex;
   align-items: center;
