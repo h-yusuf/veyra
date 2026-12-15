@@ -157,6 +157,7 @@ h1 {
 .download:active { transform: translateY(1px); }
 .download-icon { font-size: 22px; line-height: 1; }
 .requirements { margin: 10px 0 0; color: var(--muted); font-size: 13px; }
+.requirements strong { color: var(--ink); font-weight: 600; }
 
 a:focus-visible, button:focus-visible {
   outline: 2px solid var(--teal);

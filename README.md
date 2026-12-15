@@ -15,7 +15,7 @@ Veyra is a Rust clone of [Stats](https://github.com/exelban/stats) by Serhiy Myt
 
 ## Install
 
-1. Build the DMG (see below), open `app/dist/Veyra-1.0.0-arm64.dmg` and drag **Veyra** to Applications.
+1. Build the DMG (see below), open `app/dist/Veyra-<version>-arm64.dmg` and drag **Veyra** to Applications.
 2. The build is ad-hoc signed, not notarized. The first time, right-click
    Veyra → **Open** (or System Settings → Privacy & Security → Open Anyway).
 3. Veyra has no Dock icon. Click any of its menu bar items, then the gear
@@ -75,8 +75,9 @@ import `h-yusuf/veyra` with production branch `main`. Choose no framework,
 leave the build command and root directory blank, and set the build output
 directory to `site`.
 
-For a new release, run `./app/scripts/package.sh` on an Apple Silicon Mac.
-Copy the DMG from `app/dist/` into `site/`, update the download links in
+For a new release, update the version in `app/Cargo.toml` and `app/Info.plist`,
+increment `CFBundleVersion`, and run `./app/scripts/package.sh` on an Apple Silicon Mac.
+Copy the DMG from `app/dist/` into `site/`, update the version labels and download links in
 `site/index.html` and `site/demo.html`, and commit the site changes with the new DMG.
 
 ## Architecture
