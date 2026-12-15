@@ -99,7 +99,7 @@ fn compose(mtm: MainThreadMarker) -> (Retained<NSWindow>, Retained<NSView>) {
     let target = UI.with(|u| u.borrow().as_ref().map(|u| u.target.clone())).expect("ui");
     let mods = preview_modules(has_battery);
     let panels = mods.map(|m| {
-        let view = PanelView::new(mtm, &target as &AnyObject, m == Module::Network);
+        let view = PanelView::new(mtm, &target as &AnyObject, true);
         view.set_kind(m);
         let height = view.height();
         (view, height)

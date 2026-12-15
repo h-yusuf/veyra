@@ -28,7 +28,6 @@ pub struct P {
     pub w: f64,
     speed_test: bool,
     speed_test_running: bool,
-    text_color_override: Option<Retained<NSColor>>,
 }
 
 impl P {
@@ -40,9 +39,6 @@ impl P {
     }
     fn gap(&mut self, h: f64) {
         self.y += h;
-    }
-    fn text_color(&self, fallback: impl FnOnce() -> Retained<NSColor>) -> Retained<NSColor> {
-        self.text_color_override.clone().unwrap_or_else(fallback)
     }
     fn header(&mut self, title: &str, subtitle: &str) {
         if self.draw {
@@ -85,8 +81,8 @@ impl P {
     }
     fn kv_color(&mut self, k: &str, v: &str, color: Retained<NSColor>) {
         if self.draw {
-            text(k, PAD, self.y, &font(12.0, W::Regular), &self.text_color(draw::secondary));
-            text_right(v, self.right(), self.y, &mono(12.0, W::Regular), &self.text_color(|| color));
+            text(k, PAD, self.y, &font(12.0, W::Regular), &draw::secondary());
+            text_right(v, self.right(), self.y, &mono(12.0, W::Regular), &color);
         }
         self.y += 19.0;
     }
@@ -115,7 +111,7 @@ impl P {
     }
     fn note(&mut self, s: &str) {
         if self.draw {
-            text(s, PAD, self.y, &font(11.0, W::Regular), &self.text_color(draw::tertiary));
+            text(s, PAD, self.y, &font(11.0, W::Regular), &draw::tertiary());
         }
         self.y += 17.0;
     }
@@ -246,7 +242,7 @@ impl P {
             let line = (self.inner() - w) / 2.0;
             fill_round(rect(PAD, self.y + 7.0, line, 0.5), 0.0, &NSColor::separatorColor());
             fill_round(rect(mid + w / 2.0, self.y + 7.0, line, 0.5), 0.0, &NSColor::separatorColor());
-            draw::text_center(title, mid, self.y, &f, &self.text_color(draw::tertiary));
+            draw::text_center(title, mid, self.y, &f, &draw::tertiary());
         }
         self.y += 24.0;
     }
@@ -260,7 +256,7 @@ impl P {
             return;
         }
         if self.draw {
-            draw::text_center(t, self.w / 2.0, self.y, &font(13.0, W::Semibold), &self.text_color(draw::label));
+            draw::text_center(t, self.w / 2.0, self.y, &font(13.0, W::Semibold), &draw::label());
         }
         self.gap(TITLE_HEIGHT);
     }
@@ -450,7 +446,7 @@ fn mirrored(pp: &mut P, top: (&[f32], &NSColor), bottom: (&[f32], &NSColor), rev
         }
         fill_round(rect(PAD, mid - 0.5, pp.inner(), 1.0), 0.0, bottom.1);
         let f = font(10.0, W::Regular);
-        let color = pp.text_color(draw::secondary);
+        let color = draw::secondary();
         text(&format::rate(up_max as f64, bits), PAD, r.origin.y, &f, &color);
         text(&format::rate(down_max as f64, bits), PAD, r.origin.y + h - 13.0, &f, &color);
     }
@@ -461,7 +457,7 @@ fn network(pp: &mut P, st: &State, p: &Prefs, bits: bool) {
     let n = &st.net;
     let c = &st.conn;
     let (up_c, down_c) = (pc(p, "network.color_upload"), pc(p, "network.color_download"));
-    let ink = pp.text_color(NSColor::textColor);
+    let ink = draw::label();
     pp.title("Network");
 
     // Speeds (left) and internet status (right).
@@ -493,11 +489,11 @@ fn network(pp: &mut P, st: &State, p: &Prefs, bits: bool) {
         } else {
             "Offline"
         };
-        let status_icon_color = if check_connection && c.probed && !c.online { NSColor::systemRedColor() } else { draw::secondary() };
+        let status_icon_color = if check_connection && c.probed && !c.online { NSColor::systemRedColor() } else { NSColor::secondaryLabelColor() };
         for (i, (sym, value, caption, icon_color)) in [
             ("globe", status.to_string(), "Internet connection", status_icon_color),
-            ("timer", fmt_ms(c.latency_ms), "Latency", draw::secondary()),
-            ("waveform.path.ecg", fmt_ms(c.jitter_ms), "Jitter", draw::secondary()),
+            ("timer", fmt_ms(c.latency_ms), "Latency", NSColor::secondaryLabelColor()),
+            ("waveform.path.ecg", fmt_ms(c.jitter_ms), "Jitter", NSColor::secondaryLabelColor()),
         ]
         .into_iter()
         .enumerate()
@@ -1083,10 +1079,11 @@ pub fn paint(m: Module, draw: bool) -> f64 {
 fn paint_w(m: Module, draw: bool, w: f64, speed_test: Option<&SpeedTest>) -> f64 {
     let p = prefs::lock();
     let st = engine::state();
-    let text_color_override = (draw && m == Module::Network).then(NSColor::textColor);
-    let mut pp = P { y: TOP, draw, w, speed_test: speed_test.is_some(), speed_test_running: speed_test.is_some_and(SpeedTest::is_running), text_color_override };
-    content(&mut pp, m, &st, &p);
-    footer(&mut pp, &st, &p);
+    let mut pp = P { y: TOP, draw, w, speed_test: speed_test.is_some(), speed_test_running: speed_test.is_some_and(SpeedTest::is_running) };
+    draw::with_ink(draw, || {
+        content(&mut pp, m, &st, &p);
+        footer(&mut pp, &st, &p);
+    });
     pp.y + 8.0
 }
 
@@ -1113,7 +1110,7 @@ define_class!(
         fn draw_rect(&self, _r: NSRect) {
             let kind = self.kind();
             let speed_test = self.ivars().speed_test.as_deref();
-            if kind == Module::Network && speed_test.is_some() {
+            if speed_test.is_some() {
                 let appearances = NSArray::from_slice(unsafe { &[NSAppearanceNameDarkAqua, NSAppearanceNameAqua] });
                 let appearance = NSAppearance::currentDrawingAppearance().bestMatchFromAppearancesWithNames(&appearances);
                 let dark = appearance.as_deref() == Some(unsafe { NSAppearanceNameDarkAqua });

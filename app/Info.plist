@@ -4,57 +4,57 @@
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Veyra</string>
 	<key>CFBundleExecutable</key>
 	<string>veyra</string>
+	<key>CFBundleIconFile</key>
+	<string>Veyra</string>
 	<key>CFBundleIdentifier</key>
 	<string>app.veyra.monitor</string>
 	<key>CFBundleName</key>
 	<string>Veyra</string>
-	<key>CFBundleDisplayName</key>
-	<string>Veyra</string>
-	<key>CFBundleIconFile</key>
-	<string>Veyra</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0.2</string>
+	<string>1.0.3</string>
 	<key>CFBundleVersion</key>
-	<string>3</string>
-	<key>LSMinimumSystemVersion</key>
-	<string>13.0</string>
-	<key>LSUIElement</key>
-	<true/>
+	<string>4</string>
 	<key>LSArchitecturePriority</key>
 	<array>
 		<string>arm64</string>
 	</array>
+	<key>LSMinimumSystemVersion</key>
+	<string>13.0</string>
+	<key>LSUIElement</key>
+	<true/>
+	<key>NSBluetoothAlwaysUsageDescription</key>
+	<string>Veyra lists your connected Bluetooth devices and their battery levels. Nothing leaves your Mac.</string>
 	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Veyra — Know your Mac. MIT License.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>macOS only reveals the Wi-Fi network name to apps with Location access. Veyra never stores or sends your location.</string>
+	<key>SUAllowsPackageUpdates</key>
+	<false/>
+	<key>SUAutomaticallyUpdate</key>
+	<false/>
+	<key>SUEnableAutomaticChecks</key>
 	<true/>
 	<key>SUFeedURL</key>
 	<string>https://veyra.apitt.my.id/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>8FUFAlts9WmbwXsgdkMwxhncLVgzzaAzEh4CkDAoWJc=</string>
-	<key>SUEnableAutomaticChecks</key>
-	<true/>
-	<key>SUScheduledCheckInterval</key>
-	<integer>14400</integer>
-	<key>SUAutomaticallyUpdate</key>
-	<false/>
-	<key>SUVerifyUpdateBeforeExtraction</key>
+	<key>SURequireFeedBundleIdentifier</key>
 	<true/>
 	<key>SURequireSignedFeed</key>
 	<true/>
-	<key>SURequireFeedBundleIdentifier</key>
-	<true/>
+	<key>SUScheduledCheckInterval</key>
+	<integer>14400</integer>
 	<key>SUSignedFeedFailureExpirationInterval</key>
 	<integer>0</integer>
-	<key>SUAllowsPackageUpdates</key>
-	<false/>
-	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>Veyra lists your connected Bluetooth devices and their battery levels. Nothing leaves your Mac.</string>
-	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>macOS only reveals the Wi-Fi network name to apps with Location access. Veyra never stores or sends your location.</string>
-	<key>NSHumanReadableCopyright</key>
-	<string>Veyra — Know your Mac. MIT License.</string>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
 </dict>
 </plist>

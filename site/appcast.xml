@@ -5,17 +5,22 @@ IMPORTANT: This file was signed by Sparkle. Any modifications to this file requi
         <title>Veyra</title>
         <sparkle:bundleIdentifier>app.veyra.monitor</sparkle:bundleIdentifier>
         <item>
-            <title>1.0.2</title>
-            <pubDate>Tue, 15 Dec 2026 10:43:19 +0700</pubDate>
+            <title>1.0.3</title>
+            <pubDate>Tue, 15 Dec 2026 11:44:29 +0700</pubDate>
             <link>https://veyra.apitt.my.id/</link>
-            <sparkle:version>3</sparkle:version>
-            <sparkle:shortVersionString>1.0.2</sparkle:shortVersionString>
+            <sparkle:version>4</sparkle:version>
+            <sparkle:shortVersionString>1.0.3</sparkle:shortVersionString>
             <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://veyra.apitt.my.id/Veyra-1.0.2-arm64.dmg" length="2269995" type="application/octet-stream" sparkle:edSignature="I+QjW/jRhjr6C8jH0qu3ZsYRd+IKZwFP5Liw0Vw87uM+A437fT7gn+LAbgsIXIMt6x6lCL5mAmXu4/so3NapDQ=="></enclosure>
+            <description sparkle:format="markdown"><![CDATA[# Veyra 1.0.3
+
+- Every menu bar panel now uses full-contrast text: white in Dark Mode, black in Light Mode.
+- All panels get the same glass tint as Network for better readability.
+]]></description>
+            <enclosure url="https://veyra.apitt.my.id/Veyra-1.0.3-arm64.dmg" length="2270474" type="application/octet-stream" sparkle:edSignature="PGlOaR8hS5iKiB5+lJzAwbhLLnrRXNT7FB1x0yhv88LFa+vt3d0CcRJme1vtIdn2fyAmyXoas05y6N+Jlg7VBg=="></enclosure>
         </item>
     </channel>
 </rss><!-- sparkle-signatures:
-edSignature: dIZ05TDPStlSYI2iT76qSxkLFFNiTYED3EoioYjGjRMtMf+8RIXIGmn/wZTixypJS2Hsswc9Qq3QyeA+++djBA==
-length: 1215
+edSignature: HsSoaZiPilvzdxm559fkqQSvKQqjSvScP2ryZouQEl5m0sGaQ/cx2olEbRTkuTJxYl97MWiwm9on+Ek4X7YMAg==
+length: 1473
 -->

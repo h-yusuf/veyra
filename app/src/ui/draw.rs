@@ -199,14 +199,29 @@ pub fn chart(r: NSRect, values: &[f32], slots: usize, line: &NSColor, fill: Opti
     path.stroke();
 }
 
+thread_local! {
+    static INK: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Run `f` with every neutral text color drawn as full-contrast `textColor`
+/// (white in Dark Mode, black in Light Mode), as popover panels use on glass.
+pub fn with_ink<R>(on: bool, f: impl FnOnce() -> R) -> R {
+    let old = INK.replace(on);
+    let r = f();
+    INK.set(old);
+    r
+}
+fn neutral(color: fn() -> Retained<NSColor>) -> Retained<NSColor> {
+    if INK.get() { NSColor::textColor() } else { color() }
+}
 pub fn label() -> Retained<NSColor> {
-    NSColor::labelColor()
+    neutral(NSColor::labelColor)
 }
 pub fn secondary() -> Retained<NSColor> {
-    NSColor::secondaryLabelColor()
+    neutral(NSColor::secondaryLabelColor)
 }
 pub fn tertiary() -> Retained<NSColor> {
-    NSColor::tertiaryLabelColor()
+    neutral(NSColor::tertiaryLabelColor)
 }
 pub fn track() -> Retained<NSColor> {
     NSColor::quaternaryLabelColor()
