@@ -78,6 +78,15 @@ define_class!(
             super::settings::open(self.mtm());
             true
         }
+
+        #[unsafe(method(applicationWillTerminate:))]
+        fn will_terminate(&self, _n: &NSNotification) {
+            UI.with(|u| {
+                if let Some(ui) = u.borrow().as_ref() {
+                    ui.panel.stop_speed_test();
+                }
+            });
+        }
     }
 
     unsafe impl NSPopoverDelegate for AppDelegate {
@@ -93,6 +102,15 @@ define_class!(
             if let Some(m) = MODULES.get(sender.tag() as usize) {
                 toggle_popover(*m, Some(sender));
             }
+        }
+
+        #[unsafe(method(runSpeedTest:))]
+        fn run_speed_test(&self, _sender: &NSButton) {
+            UI.with(|u| {
+                if let Some(ui) = u.borrow().as_ref() {
+                    ui.panel.start_speed_test();
+                }
+            });
         }
 
         #[unsafe(method(openSettings:))]
@@ -390,7 +408,7 @@ pub fn apply_prefs(mtm: MainThreadMarker) {
 }
 
 pub fn refresh(force: bool) {
-    let mut resize: Option<(Retained<NSPopover>, Module)> = None;
+    let mut resize = None;
     UI.with(|u| {
         let mut u = u.borrow_mut();
         let Some(u) = u.as_mut() else { return };
@@ -459,11 +477,11 @@ pub fn refresh(force: bool) {
         }
         if u.popover.isShown() {
             u.panel.setNeedsDisplay(true);
-            resize = Some((u.popover.clone(), u.panel.kind()));
+            resize = Some((u.popover.clone(), u.panel.clone()));
         }
     });
-    if let Some((pop, kind)) = resize {
-        let h = panel::paint(kind, false);
+    if let Some((pop, panel)) = resize {
+        let h = panel.height();
         if (pop.contentSize().height - h).abs() > 1.0 {
             pop.setContentSize(NSSize::new(panel::WIDTH, h));
         }
@@ -498,7 +516,7 @@ pub fn toggle_popover(m: Module, anchor: Option<&NSButton>) {
     }
     panel.set_kind(m);
     engine::update(|c| c.popover = Some(m));
-    pop.setContentSize(NSSize::new(panel::WIDTH, panel::paint(m, false)));
+    pop.setContentSize(NSSize::new(panel::WIDTH, panel.height()));
     panel.setNeedsDisplay(true);
     let button = anchor.map(objc2::Message::retain).or_else(|| first.and_then(|i| i.button(mtm)).map(Retained::into_super));
     if let Some(b) = button {

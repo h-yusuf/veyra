@@ -98,17 +98,20 @@ fn compose(mtm: MainThreadMarker) -> (Retained<NSWindow>, Retained<NSView>) {
     let has_battery = engine::state().hw.has_battery;
     let target = UI.with(|u| u.borrow().as_ref().map(|u| u.target.clone())).expect("ui");
     let mods = preview_modules(has_battery);
-    let heights: Vec<f64> = mods.iter().map(|m| panel::paint(*m, false)).collect();
-    let max_h = heights.iter().cloned().fold(0.0, f64::max);
+    let panels = mods.map(|m| {
+        let view = PanelView::new(mtm, &target as &AnyObject, m == Module::Network);
+        view.set_kind(m);
+        let height = view.height();
+        (view, height)
+    });
+    let max_h = panels.iter().map(|(_, height)| *height).fold(0.0, f64::max);
     let gap = 16.0;
     let w = gap + mods.len() as f64 * (panel::WIDTH + gap);
     let top = BAR_H + band_h();
     let h = top + gap + max_h + gap;
     let view: Retained<Preview> = unsafe { msg_send![Preview::alloc(mtm), initWithFrame: rect(0.0, 0.0, w, h)] };
-    for (i, m) in mods.iter().enumerate() {
-        let pv = PanelView::new(mtm, &target as &AnyObject, false);
-        pv.set_kind(*m);
-        pv.setFrame(rect(gap + i as f64 * (panel::WIDTH + gap), top + gap, panel::WIDTH, heights[i]));
+    for (i, (pv, height)) in panels.iter().enumerate() {
+        pv.setFrame(rect(gap + i as f64 * (panel::WIDTH + gap), top + gap, panel::WIDTH, *height));
         view.addSubview(&pv);
     }
     let win = unsafe {

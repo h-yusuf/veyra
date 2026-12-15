@@ -2,6 +2,7 @@
 //! while the popover is visible; the same code measures the height.
 
 use super::draw::{self, chart, fill_round, font, mono, rect, text, text_right, text_width, usage_level, Level, W};
+use super::speed_test::SpeedTest;
 use crate::collect::sensors::Group;
 use crate::engine::{self, Module, State, MODULES};
 use crate::format;
@@ -12,15 +13,20 @@ use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThr
 use objc2_app_kit::{NSButton, NSColor, NSImage, NSView};
 use objc2_foundation::{NSRect, NSString};
 use std::cell::Cell;
+use std::rc::Rc;
 
 pub const WIDTH: f64 = 300.0;
 const PAD: f64 = 14.0;
+const TOP: f64 = 14.0;
+const TITLE_HEIGHT: f64 = 34.0;
+const NETWORK_SUMMARY_HEIGHT: f64 = 100.0;
 
 pub struct P {
     pub y: f64,
     pub draw: bool,
     /// Panel width: WIDTH in the popover, wider in the Settings overview.
     pub w: f64,
+    speed_test: bool,
 }
 
 impl P {
@@ -251,7 +257,7 @@ impl P {
         if self.draw {
             draw::text_center(t, self.w / 2.0, self.y, &font(13.0, W::Semibold), &draw::label());
         }
-        self.gap(34.0);
+        self.gap(TITLE_HEIGHT);
     }
     /// Stats popup dashboard: ring with the percentage inside on the left,
     /// icon + value + caption rows on the right.
@@ -494,7 +500,10 @@ fn network(pp: &mut P, st: &State, p: &Prefs, bits: bool) {
             text(caption, x + 24.0, y + 16.0, &font(9.5, W::Regular), &draw::secondary());
         }
     }
-    pp.gap(100.0);
+    pp.gap(NETWORK_SUMMARY_HEIGHT);
+    if pp.speed_test {
+        pp.gap(SpeedTest::HEIGHT);
+    }
 
     pp.csection("Usage history");
     let n_slots = hist_n(p, "network");
@@ -1060,14 +1069,13 @@ fn footer(pp: &mut P, st: &State, p: &Prefs) {
 
 /// Lay out (and optionally draw) a popover panel; returns its height.
 pub fn paint(m: Module, draw: bool) -> f64 {
-    paint_w(m, draw, WIDTH)
+    paint_w(m, draw, WIDTH, false)
 }
 
-/// Same as `paint` at any width (the Settings overview uses the pane width).
-pub fn paint_w(m: Module, draw: bool, w: f64) -> f64 {
+fn paint_w(m: Module, draw: bool, w: f64, speed_test: bool) -> f64 {
     let p = prefs::lock();
     let st = engine::state();
-    let mut pp = P { y: 14.0, draw, w };
+    let mut pp = P { y: TOP, draw, w, speed_test };
     content(&mut pp, m, &st, &p);
     footer(&mut pp, &st, &p);
     pp.y + 8.0
@@ -1076,6 +1084,7 @@ pub fn paint_w(m: Module, draw: bool, w: f64) -> f64 {
 pub struct PanelIvars {
     kind: Cell<usize>,
     width: Cell<f64>,
+    speed_test: Option<Rc<SpeedTest>>,
 }
 
 define_class!(
@@ -1093,14 +1102,18 @@ define_class!(
 
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _r: NSRect) {
-            paint_w(self.kind(), true, self.ivars().width.get());
+            paint_w(self.kind(), true, self.ivars().width.get(), self.ivars().speed_test.is_some());
         }
     }
 );
 
 impl PanelView {
     pub fn new(mtm: MainThreadMarker, target: &AnyObject, buttons: bool) -> Retained<Self> {
-        let this = Self::alloc(mtm).set_ivars(PanelIvars { kind: Cell::new(0), width: Cell::new(WIDTH) });
+        let speed_test = buttons.then(|| {
+            let frame = rect(PAD, TOP + TITLE_HEIGHT + NETWORK_SUMMARY_HEIGHT, WIDTH - 2.0 * PAD, SpeedTest::HEIGHT);
+            SpeedTest::new(mtm, target, frame)
+        });
+        let this = Self::alloc(mtm).set_ivars(PanelIvars { kind: Cell::new(0), width: Cell::new(WIDTH), speed_test });
         let this: Retained<Self> = unsafe { msg_send![super(this), initWithFrame: rect(0.0, 0.0, WIDTH, 300.0)] };
         if buttons {
             let add = |symbol: &str, tip: &str, action: Sel, x: f64| {
@@ -1115,6 +1128,10 @@ impl PanelView {
             add("gearshape", "Settings…", sel!(openSettings:), WIDTH - PAD - 46.0);
             add("power", "Quit Veyra", sel!(quitApp:), WIDTH - PAD - 20.0);
         }
+        if let Some(test) = &this.ivars().speed_test {
+            this.addSubview(test.view());
+            test.view().setHidden(this.kind() != Module::Network);
+        }
         this
     }
     pub fn kind(&self) -> Module {
@@ -1122,11 +1139,27 @@ impl PanelView {
     }
     pub fn set_kind(&self, m: Module) {
         self.ivars().kind.set(m.index());
+        if let Some(test) = &self.ivars().speed_test {
+            test.view().setHidden(m != Module::Network);
+        }
+    }
+    pub fn start_speed_test(&self) {
+        if let Some(test) = &self.ivars().speed_test {
+            test.start();
+        }
+    }
+    pub fn stop_speed_test(&self) {
+        if let Some(test) = &self.ivars().speed_test {
+            test.stop();
+        }
+    }
+    pub fn height(&self) -> f64 {
+        paint_w(self.kind(), false, self.ivars().width.get(), self.ivars().speed_test.is_some())
     }
     /// Draw at `w` points wide and resize to the content height.
     pub fn fit_width(&self, w: f64) {
         self.ivars().width.set(w);
-        self.setFrameSize(objc2_foundation::NSSize::new(w, paint_w(self.kind(), false, w)));
+        self.setFrameSize(objc2_foundation::NSSize::new(w, self.height()));
         self.setNeedsDisplay(true);
     }
 }

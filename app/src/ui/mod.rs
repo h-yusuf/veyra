@@ -9,4 +9,5 @@ pub mod menubar;
 pub mod panel;
 pub mod picker;
 pub mod settings;
+mod speed_test;
 pub mod widget_settings;
