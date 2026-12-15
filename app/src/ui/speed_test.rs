@@ -1,6 +1,8 @@
 //! On-demand Network popover test using macOS's networkQuality tool.
 
 use super::draw::{font, rect, W};
+use super::speed_gauge::{Direction, Reading, SpeedGauge};
+use crate::collect::netextra;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2::runtime::AnyObject;
@@ -13,10 +15,12 @@ use std::os::fd::AsRawFd;
 use std::process::{Child, Command, Stdio};
 use std::ptr::NonNull;
 use std::rc::Rc;
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
 const MAX_OUTPUT: u64 = 64 * 1024;
 const TEST_TIMEOUT: Duration = Duration::from_secs(45);
+const SAMPLE_INTERVAL: Duration = Duration::from_millis(400);
 
 struct Speeds {
     download: f64,
@@ -96,12 +100,64 @@ impl Drop for Run {
     }
 }
 
+/// Snapshots are restricted to the benchmark's PID and never run on the AppKit thread.
+struct LiveTraffic {
+    readings: Receiver<Reading>,
+    _stop: Sender<()>,
+}
+
+impl LiveTraffic {
+    fn start(pid: u32) -> Option<Self> {
+        let (out, readings) = mpsc::sync_channel(2);
+        let (stop, stopped) = mpsc::channel();
+        std::thread::Builder::new().name("speed-test-traffic".into()).spawn(move || {
+            let mut last = None;
+            let mut direction = Direction::Download;
+            loop {
+                if let Some(bytes) = netextra::process_bytes(pid as i32) {
+                    let now = Instant::now();
+                    if let Some((old_time, old_bytes)) = last.replace((now, bytes)) {
+                        if let Some(reading) = live_reading(direction, old_bytes, bytes, now.duration_since(old_time)) {
+                            direction = reading.direction;
+                            let _ = out.try_send(reading);
+                        }
+                    }
+                }
+                if !matches!(stopped.recv_timeout(SAMPLE_INTERVAL), Err(RecvTimeoutError::Timeout)) {
+                    break;
+                }
+            }
+        }).ok()?;
+        Some(Self { readings, _stop: stop })
+    }
+}
+
+fn live_reading(direction: Direction, previous: (u64, u64), current: (u64, u64), elapsed: Duration) -> Option<Reading> {
+    // nettop sums the live flows, so counters can reset when Apple switches phases.
+    let rx = current.0.checked_sub(previous.0)? as f64 * 8.0 / elapsed.as_secs_f64() / 1_000_000.0;
+    let tx = current.1.checked_sub(previous.1)? as f64 * 8.0 / elapsed.as_secs_f64() / 1_000_000.0;
+    if !rx.is_finite() || !tx.is_finite() {
+        return None;
+    }
+    // networkQuality -s tests download first. Ignore transmit acknowledgements during download.
+    if direction == Direction::Upload || (tx > 0.5 && tx > rx * 2.0) {
+        Some(Reading { direction: Direction::Upload, mbps: tx })
+    } else {
+        Some(Reading { direction: Direction::Download, mbps: rx })
+    }
+}
+
 pub(super) struct SpeedTest {
     view: Retained<NSView>,
+    gauge: Retained<SpeedGauge>,
     button: Retained<NSButton>,
+    start_icon: Option<Retained<NSImage>>,
+    cancel_icon: Option<Retained<NSImage>>,
     status: Retained<NSTextField>,
     upload: Retained<NSTextField>,
     run: RefCell<Option<Run>>,
+    live: RefCell<Option<LiveTraffic>>,
+    timer: RefCell<Option<Retained<NSTimer>>>,
 }
 
 impl SpeedTest {
@@ -109,20 +165,21 @@ impl SpeedTest {
 
     pub fn new(mtm: MainThreadMarker, target: &AnyObject, frame: NSRect) -> Rc<Self> {
         let view = NSView::initWithFrame(NSView::alloc(mtm), frame);
+        let gauge = SpeedGauge::new(mtm, rect(0.0, Self::HEIGHT, frame.size.width, frame.size.height - Self::HEIGHT));
+        view.addSubview(&gauge);
         let title = NSString::from_str("Speed Test");
         let button = unsafe {
             NSButton::buttonWithTitle_target_action(&title, Some(target), Some(sel!(runSpeedTest:)), mtm)
         };
+        let start_icon = NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str("speedometer"), Some(&title));
+        let cancel = NSString::from_str("Cancel Speed Test");
+        let cancel_icon = NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str("xmark.circle"), Some(&cancel));
         let mut button_width = 104.0;
-        if let Some(icon) = NSImage::imageWithSystemSymbolName_accessibilityDescription(&NSString::from_str("speedometer"), Some(&title)) {
-            button.setImage(Some(&icon));
-            button.setImagePosition(NSCellImagePosition::ImageOnly);
+        if start_icon.is_some() && cancel_icon.is_some() {
             button.setBordered(false);
-            button.setContentTintColor(Some(&NSColor::secondaryLabelColor()));
             button_width = 28.0;
         }
-        button.setAccessibilityLabel(Some(&title));
-        button.setToolTip(Some(&NSString::from_str("Speed Test: Measure download and upload using Apple’s servers. This test uses internet data.")));
+        button.setContentTintColor(Some(&NSColor::textColor()));
         button.setFrame(rect(0.0, 4.0, button_width, 24.0));
         view.addSubview(&button);
         let label = |y| {
@@ -136,11 +193,41 @@ impl SpeedTest {
         };
         let status = label(9.0);
         let upload = label(1.0);
-        Rc::new(Self { view, button, status, upload, run: RefCell::new(None) })
+        let this = Rc::new(Self {
+            view, gauge, button, start_icon, cancel_icon, status, upload,
+            run: RefCell::new(None), live: RefCell::new(None), timer: RefCell::new(None),
+        });
+        this.update_button(false);
+        this
     }
 
     pub fn view(&self) -> &NSView {
         &self.view
+    }
+
+    pub fn is_running(&self) -> bool {
+        self.run.borrow().is_some()
+    }
+
+    fn update_button(&self, running: bool) {
+        let title = if running { "Cancel Speed Test" } else { "Speed Test" };
+        let tip = if running { title } else { "Speed Test: Measure download and upload using Apple’s servers. This test uses internet data." };
+        let title = NSString::from_str(title);
+        self.button.setTitle(&NSString::from_str(if running { "Cancel" } else { "Speed Test" }));
+        self.button.setAccessibilityLabel(Some(&title));
+        self.button.setToolTip(Some(&NSString::from_str(tip)));
+        if self.start_icon.is_some() && self.cancel_icon.is_some() {
+            self.button.setImage(if running { self.cancel_icon.as_deref() } else { self.start_icon.as_deref() });
+            self.button.setImagePosition(NSCellImagePosition::ImageOnly);
+        }
+    }
+
+    fn show_gauge(&self, running: bool) {
+        self.gauge.setHidden(!running);
+        self.update_button(running);
+        if let Some(panel) = unsafe { self.view.superview() } {
+            panel.setNeedsDisplay(true);
+        }
     }
 
     fn display(&self, status: &str, upload: Option<&str>) {
@@ -148,50 +235,65 @@ impl SpeedTest {
         origin.y = if upload.is_some() { 16.0 } else { 9.0 };
         self.status.setFrameOrigin(origin);
         self.status.setStringValue(&NSString::from_str(status));
-        self.status.setHidden(false);
+        self.status.setHidden(status.is_empty());
         self.upload.setStringValue(&NSString::from_str(upload.unwrap_or_default()));
         self.upload.setHidden(upload.is_none());
     }
 
-    pub fn start(self: &Rc<Self>) {
-        if self.run.borrow().is_some() {
+    pub fn toggle(self: &Rc<Self>) {
+        if self.is_running() {
+            self.stop();
+            self.display("Test cancelled", None);
             return;
         }
         let Ok(run) = Run::start() else {
             self.display("Couldn’t start speed test", None);
             return;
         };
+        *self.live.borrow_mut() = LiveTraffic::start(run.child.id());
         *self.run.borrow_mut() = Some(run);
-        self.button.setEnabled(false);
-        self.display("Testing…", None);
+        self.display("", None);
+        self.gauge.reset();
+        self.show_gauge(true);
 
         let test = Rc::downgrade(self);
         let poll = RcBlock::new(move |timer: NonNull<NSTimer>| {
-            if test.upgrade().is_none_or(|test| test.poll()) {
+            if let Some(test) = test.upgrade() {
+                test.poll();
+            } else {
                 unsafe { timer.as_ref() }.invalidate();
             }
         });
-        unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(0.2, true, &poll) };
+        *self.timer.borrow_mut() = Some(unsafe { NSTimer::scheduledTimerWithTimeInterval_repeats_block(0.05, true, &poll) });
     }
 
-    fn poll(&self) -> bool {
-        let mut active = self.run.borrow_mut();
-        let Some(run) = active.as_mut() else { return true };
-        match run.poll() {
-            Ok(None) => return false,
+    fn poll(&self) {
+        let outcome = self.run.borrow_mut().as_mut().map(Run::poll);
+        let Some(outcome) = outcome else { return };
+        match outcome {
+            Ok(None) => {
+                if let Some(reading) = self.live.borrow().as_ref().and_then(|live| live.readings.try_iter().last()) {
+                    self.gauge.update(reading);
+                }
+                self.gauge.animate();
+                return;
+            }
             Ok(Some(speeds)) => self.display(
                 &format!("Download {:.1} Mbps", speeds.download),
                 Some(&format!("Upload {:.1} Mbps", speeds.upload)),
             ),
             Err(error) => self.display(error, None),
         }
-        *active = None;
-        self.button.setEnabled(true);
-        true
+        self.stop();
     }
 
     pub fn stop(&self) {
+        if let Some(timer) = self.timer.borrow_mut().take() {
+            timer.invalidate();
+        }
+        self.live.borrow_mut().take();
         self.run.borrow_mut().take();
+        self.show_gauge(false);
     }
 }
 
@@ -227,5 +329,20 @@ mod tests {
         assert!(matches!(run.poll(), Ok(None)));
         run.start -= TEST_TIMEOUT;
         assert!(matches!(run.poll(), Err("Speed test timed out")));
+    }
+
+    #[test]
+    fn live_throughput_tracks_test_direction_and_handles_counter_resets() {
+        let interval = Duration::from_millis(500);
+        let download = live_reading(Direction::Download, (0, 0), (5_000_000, 50_000), interval).unwrap();
+        assert_eq!(download.direction, Direction::Download);
+        assert_eq!(download.mbps, 80.0);
+        assert!(live_reading(Direction::Download, (5_000_000, 50_000), (50_000, 100_000), interval).is_none());
+        let upload = live_reading(download.direction, (50_000, 100_000), (80_000, 2_600_000), interval).unwrap();
+        assert_eq!(upload.direction, Direction::Upload);
+        assert_eq!(upload.mbps, 40.0);
+        let pause = live_reading(upload.direction, (80_000, 2_600_000), (100_000, 2_600_000), interval).unwrap();
+        assert_eq!(pause.direction, Direction::Upload);
+        assert_eq!(pause.mbps, 0.0);
     }
 }

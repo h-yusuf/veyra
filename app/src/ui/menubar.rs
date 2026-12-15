@@ -108,7 +108,7 @@ define_class!(
         fn run_speed_test(&self, _sender: &NSButton) {
             UI.with(|u| {
                 if let Some(ui) = u.borrow().as_ref() {
-                    ui.panel.start_speed_test();
+                    ui.panel.toggle_speed_test();
                 }
             });
         }

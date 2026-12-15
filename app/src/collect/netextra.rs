@@ -220,12 +220,7 @@ impl NetTop {
             Some(t) if now.duration_since(t) < NETTOP_EVERY * 3 => now.duration_since(t).as_secs_f64(),
             _ => 0.0,
         };
-        let Ok(out) = Command::new("/usr/bin/nettop")
-            .args(["-P", "-L", "1", "-x", "-n", "-J", "bytes_in,bytes_out"])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-        else {
+        let Ok(out) = nettop().output() else {
             return;
         };
         self.last = Some(now);
@@ -252,6 +247,24 @@ impl NetTop {
     pub fn top(&self, n: usize) -> Vec<NetProc> {
         self.data.iter().take(n).cloned().collect()
     }
+}
+
+fn nettop() -> Command {
+    let mut command = Command::new("/usr/bin/nettop");
+    command.args(["-P", "-L", "1", "-x", "-n", "-J", "bytes_in,bytes_out"]).stdin(Stdio::null()).stderr(Stdio::null());
+    command
+}
+
+/// Byte counters for one process, sampled only while the on-demand speed test runs.
+pub fn process_bytes(pid: i32) -> Option<(u64, u64)> {
+    let out = nettop().args(["-p", &pid.to_string()]).output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter_map(parse_line)
+        .find_map(|(id, _, rx, tx)| (id == pid).then_some((rx, tx)))
 }
 
 /// "Google Chrome H.1234,5678,910," -> pid, nettop's (truncated) name, byte totals.

@@ -10,8 +10,8 @@ use crate::prefs::{self, Prefs};
 use objc2::rc::Retained;
 use objc2::runtime::{AnyObject, Sel};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
-use objc2_app_kit::{NSButton, NSColor, NSImage, NSView};
-use objc2_foundation::{NSRect, NSString};
+use objc2_app_kit::{NSAppearance, NSAppearanceNameAqua, NSAppearanceNameDarkAqua, NSButton, NSColor, NSImage, NSView};
+use objc2_foundation::{NSArray, NSRect, NSString};
 use std::cell::Cell;
 use std::rc::Rc;
 
@@ -27,6 +27,7 @@ pub struct P {
     /// Panel width: WIDTH in the popover, wider in the Settings overview.
     pub w: f64,
     speed_test: bool,
+    speed_test_running: bool,
     text_color_override: Option<Retained<NSColor>>,
 }
 
@@ -464,7 +465,7 @@ fn network(pp: &mut P, st: &State, p: &Prefs, bits: bool) {
     pp.title("Network");
 
     // Speeds (left) and internet status (right).
-    if pp.draw {
+    if pp.draw && !pp.speed_test_running {
         for (i, (rate, label, sym, color)) in [
             (n.tx_rate, "Upload", "arrow.up", up_c.clone()),
             (n.rx_rate, "Download", "arrow.down", down_c.clone()),
@@ -1076,14 +1077,14 @@ fn footer(pp: &mut P, st: &State, p: &Prefs) {
 
 /// Lay out (and optionally draw) a popover panel; returns its height.
 pub fn paint(m: Module, draw: bool) -> f64 {
-    paint_w(m, draw, WIDTH, false)
+    paint_w(m, draw, WIDTH, None)
 }
 
-fn paint_w(m: Module, draw: bool, w: f64, speed_test: bool) -> f64 {
+fn paint_w(m: Module, draw: bool, w: f64, speed_test: Option<&SpeedTest>) -> f64 {
     let p = prefs::lock();
     let st = engine::state();
     let text_color_override = (draw && m == Module::Network).then(NSColor::textColor);
-    let mut pp = P { y: TOP, draw, w, speed_test, text_color_override };
+    let mut pp = P { y: TOP, draw, w, speed_test: speed_test.is_some(), speed_test_running: speed_test.is_some_and(SpeedTest::is_running), text_color_override };
     content(&mut pp, m, &st, &p);
     footer(&mut pp, &st, &p);
     pp.y + 8.0
@@ -1110,7 +1111,16 @@ define_class!(
 
         #[unsafe(method(drawRect:))]
         fn draw_rect(&self, _r: NSRect) {
-            paint_w(self.kind(), true, self.ivars().width.get(), self.ivars().speed_test.is_some());
+            let kind = self.kind();
+            let speed_test = self.ivars().speed_test.as_deref();
+            if kind == Module::Network && speed_test.is_some() {
+                let appearances = NSArray::from_slice(unsafe { &[NSAppearanceNameDarkAqua, NSAppearanceNameAqua] });
+                let appearance = NSAppearance::currentDrawingAppearance().bestMatchFromAppearancesWithNames(&appearances);
+                let dark = appearance.as_deref() == Some(unsafe { NSAppearanceNameDarkAqua });
+                let tint = if dark { NSColor::blackColor().colorWithAlphaComponent(0.58) } else { NSColor::whiteColor().colorWithAlphaComponent(0.68) };
+                fill_round(self.bounds(), 16.0, &tint);
+            }
+            paint_w(kind, true, self.ivars().width.get(), speed_test);
         }
     }
 );
@@ -1118,7 +1128,7 @@ define_class!(
 impl PanelView {
     pub fn new(mtm: MainThreadMarker, target: &AnyObject, buttons: bool) -> Retained<Self> {
         let speed_test = buttons.then(|| {
-            let frame = rect(PAD, TOP + TITLE_HEIGHT + NETWORK_SUMMARY_HEIGHT, WIDTH - 2.0 * PAD, SpeedTest::HEIGHT);
+            let frame = rect(PAD, TOP + TITLE_HEIGHT, WIDTH - 2.0 * PAD, NETWORK_SUMMARY_HEIGHT + SpeedTest::HEIGHT);
             SpeedTest::new(mtm, target, frame)
         });
         let this = Self::alloc(mtm).set_ivars(PanelIvars { kind: Cell::new(0), width: Cell::new(WIDTH), speed_test });
@@ -1151,9 +1161,9 @@ impl PanelView {
             test.view().setHidden(m != Module::Network);
         }
     }
-    pub fn start_speed_test(&self) {
+    pub fn toggle_speed_test(&self) {
         if let Some(test) = &self.ivars().speed_test {
-            test.start();
+            test.toggle();
         }
     }
     pub fn stop_speed_test(&self) {
@@ -1162,7 +1172,7 @@ impl PanelView {
         }
     }
     pub fn height(&self) -> f64 {
-        paint_w(self.kind(), false, self.ivars().width.get(), self.ivars().speed_test.is_some())
+        paint_w(self.kind(), false, self.ivars().width.get(), self.ivars().speed_test.as_deref())
     }
     /// Draw at `w` points wide and resize to the content height.
     pub fn fit_width(&self, w: f64) {
