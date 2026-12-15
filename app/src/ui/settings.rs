@@ -11,7 +11,7 @@ use objc2::runtime::{AnyClass, AnyObject, ProtocolObject};
 use objc2::{define_class, msg_send, sel, DefinedClass, MainThreadMarker, MainThreadOnly};
 use objc2_app_kit::{
     NSApplication, NSBackingStoreType, NSButton, NSColor, NSControlSize, NSControlTextEditingDelegate, NSFont, NSImage, NSImageView,
-    NSLayoutAttribute, NSPopUpButton, NSScrollView, NSSplitViewController, NSSplitViewItem, NSStackView, NSSwitch,
+    NSLayoutAttribute, NSObjectNSKeyValueBindingCreation, NSPopUpButton, NSScrollView, NSSplitViewController, NSSplitViewItem, NSStackView, NSSwitch,
     NSTableCellView, NSTableColumn, NSTableView, NSTableViewDataSource, NSTableViewDelegate, NSTableViewStyle,
     NSTextField, NSUserInterfaceItemIdentification, NSUserInterfaceLayoutOrientation, NSView, NSViewController, NSWindow, NSWindowDelegate,
     NSWindowStyleMask,
@@ -109,6 +109,9 @@ pub enum Ctl {
     ClockPopup,
     Diag,
     About,
+    CheckForUpdates,
+    AutomaticUpdateChecks,
+    AutomaticInstallation,
     /// Stats PreferencesSwitch: switch `key` plus a value control for `key.v`,
     /// enabled only while the switch is on.
     Alert(&'static str, Val),
@@ -293,6 +296,10 @@ pub const ROWS: &[Row] = &[
     Row { pane: PERFORMANCE, tab: Tab::Module, label: "", ctl: Ctl::Note("Sampling always runs at the chosen intervals and popovers always update live. Each menu bar repaint costs macOS about 17 ms of CPU, so Eco repaints only on large changes (at least every 15 s), Balanced on visible changes (at least every 5 s), Live on every change.") },
     Row { pane: PERFORMANCE, tab: Tab::Module, label: "", ctl: Ctl::Diag },
     Row { pane: ABOUT, tab: Tab::Module, label: "", ctl: Ctl::About },
+    Row { pane: ABOUT, tab: Tab::Module, label: "", ctl: Ctl::Section("Software Updates") },
+    Row { pane: ABOUT, tab: Tab::Module, label: "Software update", ctl: Ctl::CheckForUpdates },
+    Row { pane: ABOUT, tab: Tab::Module, label: "Check for updates automatically", ctl: Ctl::AutomaticUpdateChecks },
+    Row { pane: ABOUT, tab: Tab::Module, label: "Install updates automatically", ctl: Ctl::AutomaticInstallation },
     // Notifications tab (Stats Modules/*/notifications.swift).
     Row { pane: CPU, tab: Tab::Notifications, label: "Total load", ctl: Ctl::Alert("cpu.n.total", PCT) },
     Row { pane: CPU, tab: Tab::Notifications, label: "System load", ctl: Ctl::Alert("cpu.n.system", PCT) },
@@ -378,7 +385,7 @@ fn about_text() -> String {
     let st = engine::state();
     let hw = &st.hw;
     format!(
-        "Veyra {}\nA lightweight, native menu bar system monitor.\nNo telemetry, no accounts. Network use: optional internet check and opt-in public IP only.\nVeyra is a Rust clone of Stats (github.com/exelban/stats) by Serhiy Mytrovtsiy (MIT). Widget designs follow Stats.\n\n\
+        "Veyra {}\nA lightweight, native menu bar system monitor.\nNo telemetry or accounts. Software update preferences are below.\nVeyra is a Rust clone of Stats (github.com/exelban/stats) by Serhiy Mytrovtsiy (MIT). Widget designs follow Stats.\n\n\
          Mac            {}\nModel          {}\nChip           {}\nCores          {} ({} performance, {} efficiency)\nMemory         {}\nmacOS          {}\nBattery        {}\nFans           {}",
         env!("CARGO_PKG_VERSION"),
         hw.marketing.clone().unwrap_or_else(|| "—".into()),
@@ -1043,6 +1050,31 @@ impl Settings {
             Ctl::Quit => {
                 let b = unsafe { NSButton::buttonWithTitle_target_action(&ns("Quit Veyra"), Some(self), Some(sel!(quitApp:)), mtm) };
                 Retained::into_super(Retained::into_super(b))
+            }
+            Ctl::CheckForUpdates => {
+                let target = super::updates::controller();
+                let b = unsafe { NSButton::buttonWithTitle_target_action(&ns("Check for Updates…"), target.as_deref(), Some(sel!(checkForUpdates:)), mtm) };
+                if let Some(updater) = super::updates::updater() {
+                    unsafe { b.bind_toObject_withKeyPath_options(objc2_app_kit::NSEnabledBinding, &updater, &ns("canCheckForUpdates"), None) };
+                } else {
+                    b.setEnabled(false);
+                    b.setToolTip(Some(&ns("Available in the packaged Veyra app.")));
+                }
+                Retained::into_super(Retained::into_super(b))
+            }
+            Ctl::AutomaticUpdateChecks | Ctl::AutomaticInstallation => {
+                let install = matches!(row.ctl, Ctl::AutomaticInstallation);
+                let key = if install { "automaticallyDownloadsUpdates" } else { "automaticallyChecksForUpdates" };
+                let s = small_switch(mtm, false);
+                if let Some(updater) = super::updates::updater() {
+                    unsafe { s.bind_toObject_withKeyPath_options(objc2_app_kit::NSValueBinding, &updater, &ns(key), None) };
+                    if install {
+                        unsafe { s.bind_toObject_withKeyPath_options(objc2_app_kit::NSEnabledBinding, &updater, &ns("allowsAutomaticUpdates"), None) };
+                    }
+                } else {
+                    s.setEnabled(false);
+                }
+                Retained::into_super(Retained::into_super(s))
             }
             Ctl::FanNote => {
                 drop(p);

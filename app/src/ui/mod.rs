@@ -11,4 +11,5 @@ pub mod picker;
 pub mod settings;
 mod speed_gauge;
 mod speed_test;
+mod updates;
 pub mod widget_settings;

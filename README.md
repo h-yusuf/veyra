@@ -6,10 +6,10 @@ A lightweight, Rust-powered system monitor for macOS. Monochrome, minimalist,
 native macOS — it lives in the menu bar.
 
 CPU, GPU, memory, network, storage, battery, sensors, Bluetooth and clocks — each as
-its own menu bar item with a popover, plus a Settings window. No WebView, no
-background services, no telemetry, no accounts. The only network traffic is
-the optional internet check (a TCP handshake to 1.1.1.1, no data) and the
-opt-in public IP lookup (ipinfo.io), both switchable in Settings → Network.
+its own menu bar item with a popover, plus a native Settings window. Veyra has
+no telemetry or accounts. Settings → Network controls the internet check and
+public IP lookup. Speed Test uses Apple's servers when you run it. Sparkle
+checks the Veyra website for signed app updates.
 
 Veyra is a Rust clone of [Stats](https://github.com/exelban/stats) by Serhiy Mytrovtsiy (MIT). Widget designs follow Stats.
 
@@ -20,6 +20,12 @@ Veyra is a Rust clone of [Stats](https://github.com/exelban/stats) by Serhiy Myt
    Veyra → **Open** (or System Settings → Privacy & Security → Open Anyway).
 3. Veyra has no Dock icon. Click any of its menu bar items, then the gear
    icon, to open Settings. Opening the app again from Finder also opens Settings.
+
+Open **Settings → About → Software Updates** to check manually or change your
+update preferences. Automatic checks run every four hours while Veyra is open.
+Automatic installation is optional. If enabled, Sparkle can install a downloaded
+update the next time Veyra quits. If you're on a version before 1.0.2, replace
+Veyra with the current DMG once to get the updater.
 
 ## Use
 
@@ -75,10 +81,14 @@ import `h-yusuf/veyra` with production branch `main`. Choose no framework,
 leave the build command and root directory blank, and set the build output
 directory to `site`.
 
-For a new release, update the version in `app/Cargo.toml` and `app/Info.plist`,
-increment `CFBundleVersion`, and run `./app/scripts/package.sh` on an Apple Silicon Mac.
-Copy the DMG from `app/dist/` into `site/`, update the version labels and download links in
-`site/index.html` and `site/demo.html`, and commit the site changes with the new DMG.
+For a new release, update the version in `app/Cargo.toml`, `app/Cargo.lock`, and
+`app/Info.plist`, then increment `CFBundleVersion`. Run
+`sh app/scripts/release.sh [release-notes.md]` on the Mac with the Veyra Sparkle
+key (`app.veyra.monitor`) in its Keychain. The script builds the DMG, signs the
+installer and `site/appcast.xml`, and stages the new download links and labels
+on both pages. Review and commit those files together so Cloudflare publishes
+the feed and its installer in the same deploy. Keep the private signing key in
+the Keychain and out of Git.
 
 ## Architecture
 

@@ -1,0 +1,21 @@
+<?xml version="1.0" standalone="yes"?><!-- sparkle-sign-warning:
+IMPORTANT: This file was signed by Sparkle. Any modifications to this file requires re-signing this file with generate_appcast or sign_update! The signed signature will be embedded at the end of this file.
+--><rss xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle" version="2.0">
+    <channel>
+        <title>Veyra</title>
+        <sparkle:bundleIdentifier>app.veyra.monitor</sparkle:bundleIdentifier>
+        <item>
+            <title>1.0.2</title>
+            <pubDate>Tue, 15 Dec 2026 10:43:19 +0700</pubDate>
+            <link>https://veyra.apitt.my.id/</link>
+            <sparkle:version>3</sparkle:version>
+            <sparkle:shortVersionString>1.0.2</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>13.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://veyra.apitt.my.id/Veyra-1.0.2-arm64.dmg" length="2269995" type="application/octet-stream" sparkle:edSignature="I+QjW/jRhjr6C8jH0qu3ZsYRd+IKZwFP5Liw0Vw87uM+A437fT7gn+LAbgsIXIMt6x6lCL5mAmXu4/so3NapDQ=="></enclosure>
+        </item>
+    </channel>
+</rss><!-- sparkle-signatures:
+edSignature: dIZ05TDPStlSYI2iT76qSxkLFFNiTYED3EoioYjGjRMtMf+8RIXIGmn/wZTixypJS2Hsswc9Qq3QyeA+++djBA==
+length: 1215
+-->

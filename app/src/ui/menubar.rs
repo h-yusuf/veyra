@@ -58,7 +58,7 @@ define_class!(
         fn did_finish_launching(&self, _n: &NSNotification) {
             setup(self);
             match self.ivars().mode.clone() {
-                Mode::Normal => {}
+                Mode::Normal => super::updates::start(self.mtm()),
                 Mode::Screenshot(p) => super::checks::screenshot(self.mtm(), p),
                 Mode::SelfTest(p) => super::checks::self_test(self.mtm(), p),
                 Mode::SettingsShots(dir) => {

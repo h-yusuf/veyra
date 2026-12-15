@@ -1,6 +1,6 @@
 [package]
 name = "veyra"
-version = "1.0.1"
+version = "1.0.2"
 edition = "2021"
 description = "A lightweight, Rust-powered system monitor for macOS."
 license = "MIT"
