@@ -27,6 +27,7 @@ pub struct P {
     /// Panel width: WIDTH in the popover, wider in the Settings overview.
     pub w: f64,
     speed_test: bool,
+    text_color_override: Option<Retained<NSColor>>,
 }
 
 impl P {
@@ -38,6 +39,9 @@ impl P {
     }
     fn gap(&mut self, h: f64) {
         self.y += h;
+    }
+    fn text_color(&self, fallback: impl FnOnce() -> Retained<NSColor>) -> Retained<NSColor> {
+        self.text_color_override.clone().unwrap_or_else(fallback)
     }
     fn header(&mut self, title: &str, subtitle: &str) {
         if self.draw {
@@ -80,8 +84,8 @@ impl P {
     }
     fn kv_color(&mut self, k: &str, v: &str, color: Retained<NSColor>) {
         if self.draw {
-            text(k, PAD, self.y, &font(12.0, W::Regular), &draw::secondary());
-            text_right(v, self.right(), self.y, &mono(12.0, W::Regular), &color);
+            text(k, PAD, self.y, &font(12.0, W::Regular), &self.text_color(draw::secondary));
+            text_right(v, self.right(), self.y, &mono(12.0, W::Regular), &self.text_color(|| color));
         }
         self.y += 19.0;
     }
@@ -110,7 +114,7 @@ impl P {
     }
     fn note(&mut self, s: &str) {
         if self.draw {
-            text(s, PAD, self.y, &font(11.0, W::Regular), &draw::tertiary());
+            text(s, PAD, self.y, &font(11.0, W::Regular), &self.text_color(draw::tertiary));
         }
         self.y += 17.0;
     }
@@ -241,7 +245,7 @@ impl P {
             let line = (self.inner() - w) / 2.0;
             fill_round(rect(PAD, self.y + 7.0, line, 0.5), 0.0, &NSColor::separatorColor());
             fill_round(rect(mid + w / 2.0, self.y + 7.0, line, 0.5), 0.0, &NSColor::separatorColor());
-            draw::text_center(title, mid, self.y, &f, &draw::tertiary());
+            draw::text_center(title, mid, self.y, &f, &self.text_color(draw::tertiary));
         }
         self.y += 24.0;
     }
@@ -255,7 +259,7 @@ impl P {
             return;
         }
         if self.draw {
-            draw::text_center(t, self.w / 2.0, self.y, &font(13.0, W::Semibold), &draw::label());
+            draw::text_center(t, self.w / 2.0, self.y, &font(13.0, W::Semibold), &self.text_color(draw::label));
         }
         self.gap(TITLE_HEIGHT);
     }
@@ -445,8 +449,9 @@ fn mirrored(pp: &mut P, top: (&[f32], &NSColor), bottom: (&[f32], &NSColor), rev
         }
         fill_round(rect(PAD, mid - 0.5, pp.inner(), 1.0), 0.0, bottom.1);
         let f = font(10.0, W::Regular);
-        text(&format::rate(up_max as f64, bits), PAD, r.origin.y, &f, &draw::secondary());
-        text(&format::rate(down_max as f64, bits), PAD, r.origin.y + h - 13.0, &f, &draw::secondary());
+        let color = pp.text_color(draw::secondary);
+        text(&format::rate(up_max as f64, bits), PAD, r.origin.y, &f, &color);
+        text(&format::rate(down_max as f64, bits), PAD, r.origin.y + h - 13.0, &f, &color);
     }
     pp.y += h + 4.0;
 }
@@ -455,6 +460,7 @@ fn network(pp: &mut P, st: &State, p: &Prefs, bits: bool) {
     let n = &st.net;
     let c = &st.conn;
     let (up_c, down_c) = (pc(p, "network.color_upload"), pc(p, "network.color_download"));
+    let ink = pp.text_color(NSColor::textColor);
     pp.title("Network");
 
     // Speeds (left) and internet status (right).
@@ -470,13 +476,14 @@ fn network(pp: &mut P, st: &State, p: &Prefs, bits: bool) {
             fill_round(rect(PAD, y + 2.0, 30.0, 30.0), 7.0, &color.colorWithAlphaComponent(0.18));
             draw::symbol(sym, rect(PAD + 8.0, y + 10.0, 14.0, 14.0), &color);
             let (v, u) = split_unit(&format::rate(rate, bits));
-            let w = text(&v, PAD + 40.0, y - 4.0, &mono(22.0, W::Semibold), &color);
-            text(&u, PAD + 42.0 + w, y + 6.0, &font(11.0, W::Semibold), &color);
-            text(label, PAD + 40.0, y + 22.0, &font(11.0, W::Regular), &draw::secondary());
+            let w = text(&v, PAD + 40.0, y - 4.0, &mono(22.0, W::Semibold), &ink);
+            text(&u, PAD + 42.0 + w, y + 6.0, &font(11.0, W::Semibold), &ink);
+            text(label, PAD + 40.0, y + 22.0, &font(11.0, W::Regular), &ink);
         }
         let x = PAD + 152.0;
         let fmt_ms = |v: Option<f64>| v.map(|v| format!("{v:.2} ms")).unwrap_or_else(|| "—".into());
-        let status = if !p.on("network.check") {
+        let check_connection = p.on("network.check");
+        let status = if !check_connection {
             "Check off"
         } else if !c.probed {
             "Checking…"
@@ -485,19 +492,19 @@ fn network(pp: &mut P, st: &State, p: &Prefs, bits: bool) {
         } else {
             "Offline"
         };
-        let status_color = if c.probed && !c.online && p.on("network.check") { NSColor::systemRedColor() } else { draw::label() };
-        for (i, (sym, value, caption, color)) in [
-            ("globe", status.to_string(), "Internet connection", status_color),
-            ("timer", fmt_ms(c.latency_ms), "Latency", draw::label()),
-            ("waveform.path.ecg", fmt_ms(c.jitter_ms), "Jitter", draw::label()),
+        let status_icon_color = if check_connection && c.probed && !c.online { NSColor::systemRedColor() } else { draw::secondary() };
+        for (i, (sym, value, caption, icon_color)) in [
+            ("globe", status.to_string(), "Internet connection", status_icon_color),
+            ("timer", fmt_ms(c.latency_ms), "Latency", draw::secondary()),
+            ("waveform.path.ecg", fmt_ms(c.jitter_ms), "Jitter", draw::secondary()),
         ]
         .into_iter()
         .enumerate()
         {
             let y = pp.y - 4.0 + i as f64 * 34.0;
-            draw::symbol(sym, rect(x, y + 5.0, 16.0, 16.0), &draw::secondary());
-            text(&value, x + 24.0, y, &font(12.5, W::Semibold), &color);
-            text(caption, x + 24.0, y + 16.0, &font(9.5, W::Regular), &draw::secondary());
+            draw::symbol(sym, rect(x, y + 5.0, 16.0, 16.0), &icon_color);
+            text(&value, x + 24.0, y, &font(12.5, W::Semibold), &ink);
+            text(caption, x + 24.0, y + 16.0, &font(9.5, W::Regular), &ink);
         }
     }
     pp.gap(NETWORK_SUMMARY_HEIGHT);
@@ -536,8 +543,8 @@ fn network(pp: &mut P, st: &State, p: &Prefs, bits: bool) {
     for (label, v, color) in [("Total upload", n.tx_total, up_c.clone()), ("Total download", n.rx_total, down_c.clone())] {
         if pp.draw {
             fill_round(rect(PAD, pp.y + 3.0, 10.0, 10.0), 2.5, &color);
-            text(label, PAD + 16.0, pp.y, &font(12.0, W::Regular), &draw::secondary());
-            text_right(&format::bytes(v), pp.right(), pp.y, &mono(12.0, W::Semibold), &draw::label());
+            text(label, PAD + 16.0, pp.y, &font(12.0, W::Regular), &ink);
+            text_right(&format::bytes(v), pp.right(), pp.y, &mono(12.0, W::Semibold), &ink);
         }
         pp.gap(20.0);
     }
@@ -551,7 +558,7 @@ fn network(pp: &mut P, st: &State, p: &Prefs, bits: bool) {
         None => pp.kv_opt("Network", (!n.kind.is_empty()).then(|| n.kind.to_string())),
     }
     pp.kv_opt("Interface", n.iface.as_ref().map(|i| if n.kind.is_empty() { i.clone() } else { format!("{} ({i})", n.kind) }));
-    pp.kv_color("Status", if n.link_up { "Up" } else { "Down" }, if n.link_up { draw::label() } else { NSColor::systemRedColor() });
+    pp.kv("Status", if n.link_up { "Up" } else { "Down" });
     pp.kv_opt("Physical address", n.mac.clone());
     if n.active.len() > 1 {
         pp.kv("Active interfaces", &n.active.join(", "));
@@ -560,7 +567,7 @@ fn network(pp: &mut P, st: &State, p: &Prefs, bits: bool) {
     pp.csection("Address");
     pp.kv_opt("Local IP", n.ip.clone());
     if !p.on("network.publicip") {
-        pp.kv_color("Public IP", "Off in Settings", draw::tertiary());
+        pp.kv("Public IP", "Off in Settings");
     } else {
         match &c.public_ip {
             Some(ip) => pp.kv(
@@ -571,7 +578,7 @@ fn network(pp: &mut P, st: &State, p: &Prefs, bits: bool) {
                     None => ip.clone(),
                 },
             ),
-            None => pp.kv_color("Public IP", if c.online { "Checking…" } else { "Not available" }, draw::tertiary()),
+            None => pp.kv("Public IP", if c.online { "Checking…" } else { "Not available" }),
         }
     }
 
@@ -580,7 +587,7 @@ fn network(pp: &mut P, st: &State, p: &Prefs, bits: bool) {
         pp.csection("Top processes");
         let (c1, c2) = (pp.right() - 72.0, pp.right());
         if pp.draw {
-            text("Process", PAD + 22.0, pp.y, &font(11.0, W::Regular), &draw::tertiary());
+            text("Process", PAD + 22.0, pp.y, &font(11.0, W::Regular), &ink);
             fill_round(rect(c1 - 11.0, pp.y + 2.0, 11.0, 11.0), 3.0, &down_c);
             fill_round(rect(c2 - 11.0, pp.y + 2.0, 11.0, 11.0), 3.0, &up_c);
         }
@@ -600,9 +607,9 @@ fn network(pp: &mut P, st: &State, p: &Prefs, bits: bool) {
                     base.pop();
                     name = format!("{}…", base.trim_end());
                 }
-                text(&name, PAD + 22.0, pp.y, &f, &draw::label());
-                text_right(&format::rate(pr.rx_rate, bits), c1, pp.y, &mono(11.5, W::Regular), &draw::label());
-                text_right(&format::rate(pr.tx_rate, bits), c2, pp.y, &mono(11.5, W::Regular), &draw::label());
+                text(&name, PAD + 22.0, pp.y, &f, &ink);
+                text_right(&format::rate(pr.rx_rate, bits), c1, pp.y, &mono(11.5, W::Regular), &ink);
+                text_right(&format::rate(pr.tx_rate, bits), c2, pp.y, &mono(11.5, W::Regular), &ink);
             }
             pp.gap(20.0);
         }
@@ -1075,7 +1082,8 @@ pub fn paint(m: Module, draw: bool) -> f64 {
 fn paint_w(m: Module, draw: bool, w: f64, speed_test: bool) -> f64 {
     let p = prefs::lock();
     let st = engine::state();
-    let mut pp = P { y: TOP, draw, w, speed_test };
+    let text_color_override = (draw && m == Module::Network).then(NSColor::textColor);
+    let mut pp = P { y: TOP, draw, w, speed_test, text_color_override };
     content(&mut pp, m, &st, &p);
     footer(&mut pp, &st, &p);
     pp.y + 8.0

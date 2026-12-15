@@ -128,7 +128,7 @@ impl SpeedTest {
         let label = |y| {
             let label = NSTextField::labelWithString(&NSString::from_str(""), mtm);
             label.setFont(Some(&font(11.0, W::Regular)));
-            label.setTextColor(Some(&NSColor::secondaryLabelColor()));
+            label.setTextColor(Some(&NSColor::textColor()));
             label.setFrame(rect(button_width + 4.0, y, frame.size.width - button_width - 4.0, 15.0));
             label.setHidden(true);
             view.addSubview(&label);
