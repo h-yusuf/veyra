@@ -15,7 +15,6 @@ const hintEl = document.getElementById('hint');
 let hintKey = '';
 function hint(key, a, b) { if (hintKey === key) return; hintKey = key; hintEl.innerHTML = a + ' <b>' + b + '</b>'; }
 const controls = document.getElementById('controls');
-const download = document.getElementById('download');
 const defaultHint = () => hint('idle', 'Drag the tank.', 'Shake it.');
 defaultHint();
 
@@ -100,19 +99,58 @@ const cardTex = ctex(512, 340, x => {
   x.font = '25px Inter, system-ui, sans-serif';
   x.fillText('Menu bar monitor', 30, 305);
 });
-const pillTex = ctex(512, 140, x => {
-  rr(x, 4, 4, 504, 132, 66);
-  x.fillStyle = '#5ee8ce';
-  x.fill();
-  x.fillStyle = '#062823';
-  x.font = '600 46px Inter, system-ui, sans-serif';
-  x.textAlign = 'center';
-  x.textBaseline = 'middle';
-  x.fillText('Download DMG', 256, 74);
+/* Veyra's own widgets, drawn at the card's scale (160 px per unit) and fed by a slow fake reading. */
+const ink = '#e9f4f2', dim = '#a9bfbc', mint = '#a3f5e8', track = '#23393c';
+const reading = { cpu: .56, speed: 0, ram: .81, down: 4.9, temp: 61 };
+function panel(x, w, hh, r) { rr(x, 2, 2, w - 4, hh - 4, r); x.fillStyle = '#102023'; x.fill(); x.strokeStyle = '#53706f'; x.lineWidth = 3; x.stroke(); }
+const cpuTex = ctex(300, 300, (x, w) => {
+  panel(x, w, w, 36);
+  const c = w / 2, r = 92;
+  x.lineCap = 'round'; x.lineWidth = 22;
+  x.strokeStyle = track; x.beginPath(); x.arc(c, c - 6, r, 0, 6.283); x.stroke();
+  x.strokeStyle = mint; x.beginPath(); x.arc(c, c - 6, r, -1.571, -1.571 + 6.283 * reading.cpu); x.stroke();
+  x.textAlign = 'center'; x.fillStyle = ink; x.font = '600 54px Inter, system-ui, sans-serif';
+  x.fillText(Math.round(reading.cpu * 100) + '%', c, c + 12);
+  x.fillStyle = dim; x.font = '24px Inter, system-ui, sans-serif'; x.fillText('CPU', c, c + 46);
 });
+const gaugeTex = ctex(420, 300, (x, w, hh) => {
+  panel(x, w, hh, 36);
+  const cx = w / 2, cy = 196, r = 136, a0 = Math.PI * .85, a1 = Math.PI * 2.15, f = Math.min(1, reading.speed / 500), a = a0 + (a1 - a0) * f;
+  x.lineCap = 'round'; x.lineWidth = 20;
+  x.strokeStyle = track; x.beginPath(); x.arc(cx, cy, r, a0, a1); x.stroke();
+  x.strokeStyle = mint; x.beginPath(); x.arc(cx, cy, r, a0, a); x.stroke();
+  x.strokeStyle = ink; x.lineWidth = 7; x.beginPath(); x.moveTo(cx, cy); x.lineTo(cx + Math.cos(a) * (r - 34), cy + Math.sin(a) * (r - 34)); x.stroke();
+  x.fillStyle = ink; x.beginPath(); x.arc(cx, cy, 13, 0, 6.283); x.fill();
+  x.textAlign = 'center'; x.font = '600 46px Inter, system-ui, sans-serif'; x.fillText(Math.round(reading.speed), cx, 258);
+  x.fillStyle = dim; x.font = '22px Inter, system-ui, sans-serif'; x.fillText('Mbps down', cx, 286);
+});
+const barTex = ctex(640, 84, (x, w, hh) => {
+  rr(x, 2, 2, w - 4, hh - 4, 22); x.fillStyle = 'rgba(16,32,35,.94)'; x.fill(); x.strokeStyle = '#53706f'; x.lineWidth = 3; x.stroke();
+  x.textBaseline = 'middle'; x.font = '600 27px Inter, system-ui, sans-serif';
+  let px = 30;
+  for (const [k, v] of [['CPU', Math.round(reading.cpu * 100) + '%'], ['RAM', Math.round(reading.ram * 100) + '%'], ['↓', reading.down.toFixed(1) + ' MB/s'], ['', reading.temp + '°']]) {
+    if (k) { x.fillStyle = dim; x.fillText(k, px, hh / 2 + 1); px += x.measureText(k).width + 8; }
+    x.fillStyle = ink; x.fillText(v, px, hh / 2 + 1); px += x.measureText(v).width + 30;
+  }
+});
+const batteryTex = ctex(300, 140, (x, w, hh) => {
+  panel(x, w, hh, 30);
+  rr(x, 26, 40, 98, 56, 12); x.strokeStyle = ink; x.lineWidth = 5; x.stroke();
+  rr(x, 128, 58, 8, 20, 3); x.fillStyle = ink; x.fill();
+  rr(x, 35, 49, 80, 38, 7); x.fillStyle = '#5ee8ce'; x.fill();
+  x.fillStyle = ink; x.font = '600 38px Inter, system-ui, sans-serif'; x.fillText('100%', 156, 78);
+  x.fillStyle = dim; x.font = '20px Inter, system-ui, sans-serif'; x.fillText('Charging', 158, 106);
+});
+const liveTex = [cpuTex, gaugeTex, barTex];
+function tickReading(t) {
+  reading.cpu = .44 + .16 * Math.sin(t * .7) + .05 * Math.sin(t * 2.3);
+  const run = t % 9; // a speed test: ramp, hold with jitter, settle
+  reading.speed = run < 2 ? 312 * run / 2 : run < 6 ? 300 + 22 * Math.sin(t * 5) : 312 * Math.max(0, 1 - (run - 6) / 1.5);
+  reading.down = 3.2 + 2.4 * (Math.sin(t * 1.1) * .5 + .5);
+  for (const tex of liveTex) tex._redraw();
+}
 document.fonts.ready.then(() => {
-  cardTex._redraw();
-  pillTex._redraw();
+  for (const tex of [cardTex, batteryTex, ...liveTex]) tex._redraw();
 });
 
 /* ---------- water materials ---------- */
@@ -173,14 +211,18 @@ const glassMat = new T.MeshPhysicalMaterial({ color: 0xcff7f2, roughness: .08, m
 const iceGlass = new T.Color(0xeaf8ff), seaGlass = new T.Color(0xcff7f2);
 function letter(shape) { const g = new T.ExtrudeGeometry(shape, ext); g.center(); g.scale(1.05, 1.05, 1); return new T.Mesh(g, glassMat); }
 const cardMesh = new T.Mesh(new T.PlaneGeometry(3.2, 2.12), new T.MeshStandardMaterial({ map: cardTex, transparent: true, side: T.DoubleSide, roughness: .4 }));
-const pillMesh = new T.Mesh(new T.PlaneGeometry(2.6, .71), new T.MeshStandardMaterial({ map: pillTex, transparent: true, side: T.DoubleSide, roughness: .5, emissive: 0xffffff, emissiveMap: pillTex, emissiveIntensity: .35 }));
 const bodies = [];
 function addBody(mesh, r, dens, kind, fx, z) { tank.add(mesh); bodies.push({ mesh, r, dens, kind, fx, z, x: 0, y: 0, vx: 0, vy: 0, a: 0, av: 0, ph: rand(0, 6), m: r * r * dens, above: false }); }
 addBody(letter(dShape), 1.45, 1.3, 'letter', -.17, -.3);
 addBody(letter(mShape), 1.45, 1.3, 'letter', 0, .2);
 addBody(letter(gShape), 1.45, 1.3, 'letter', .17, -.1);
 addBody(cardMesh, 1.1, .7, 'float', -.33, -.9);
-addBody(pillMesh, .6, .5, 'float', .31, 1.1);
+function widget(tex, w, hh) { return new T.Mesh(new T.PlaneGeometry(w, hh), new T.MeshStandardMaterial({ map: tex, transparent: true, side: T.DoubleSide, roughness: .4 })); }
+addBody(widget(cpuTex, 1.875, 1.875), .85, .65, 'float', -.13, .5);
+addBody(widget(gaugeTex, 2.625, 1.875), 1.05, .7, 'float', .12, -.6);
+addBody(widget(barTex, 4.6, .6), .95, .45, 'float', .36, -1.4);
+addBody(widget(batteryTex, 1.875, .875), .7, .55, 'float', -.43, .8);
+bodies.at(-2).wide = bodies.at(-1).wide = true; // the menu bar strip and battery only fit a wide tank
 function placeBodies() { for (const b of bodies) { b.x = b.fx * tankW; b.y = b.kind === 'letter' ? floorY + b.r : rest - .1; b.vx = b.vy = b.av = 0; b.a = b.kind === 'letter' ? rand(-.12, .12) : 0; } }
 
 /* ---------- fish + crab ---------- */
@@ -235,38 +277,29 @@ function spawnShards() {
 
 /* ---------- shake input ---------- */
 const off = { x: 0, y: 0 }, offV = { x: 0, y: 0 }, tgt = { x: 0, y: 0 }, accS = { x: 0, y: 0 };
-let pointer = null, grab = false, last = null, moved = 0, autoShake = 0, energy = 0;
+let pointer = null, grab = false, last = null, autoShake = 0, energy = 0;
 const wpp = () => Hv / H;
 cv.addEventListener('pointerdown', event => {
   if (pointer !== null || event.button !== 0) return;
   pointer = event.pointerId;
   grab = true;
   last = [event.clientX, event.clientY];
-  moved = 0;
   cv.setPointerCapture(pointer);
   document.body.classList.add('grabbing');
 });
 cv.addEventListener('pointermove', event => {
   if (event.pointerId !== pointer) return;
   const dxp = event.clientX - last[0], dyp = event.clientY - last[1];
-  moved += Math.abs(dxp) + Math.abs(dyp);
   last = [event.clientX, event.clientY];
   tgt.x = clamp(tgt.x + dxp * wpp(), -4.5, 4.5);
   tgt.y = clamp(tgt.y - dyp * wpp(), -2.2, 2.2);
 });
-const ray = new T.Raycaster();
 function release(event) {
   if (event.pointerId !== pointer) return;
   pointer = null;
   grab = false;
   tgt.x = tgt.y = 0;
   document.body.classList.remove('grabbing');
-  if (event.type !== 'pointerup' || moved >= 6) return;
-  const { left, top } = cv.getBoundingClientRect();
-  const x = (event.clientX - left) / W * 2 - 1;
-  const y = 1 - (event.clientY - top) / H * 2;
-  ray.setFromCamera(new T.Vector2(x, y), cam);
-  if (ray.intersectObject(pillMesh).length > 0) download.click();
 }
 cv.addEventListener('pointerup', release);
 cv.addEventListener('pointercancel', release);
@@ -309,7 +342,7 @@ function layout() {
   cam.aspect = asp; cam.position.set(0, .6, Hv / 2 / tanH); cam.lookAt(0, 0, 0); cam.updateProjectionMatrix();
   R.setSize(W, H, false);
   tankW = Wv + 1; dx = tankW / (N - 1); floorY = -Hv / 2 + Hv * (asp < .8 ? .17 : .08); rest = -Hv / 2 + Hv * .45;
-  build(); placeBodies(); placeFish(); placeSnow(); crab.x = -tankW * .36; crab.y = floorY + .32; crab.vy = 0;
+  build(); placeBodies(); for (const b of bodies) if (b.wide) b.mesh.visible = asp >= .8; placeFish(); placeSnow(); crab.x = -tankW * .36; crab.y = floorY + .32; crab.vy = 0;
   for (const b of bd) { b.x = rand(-tankW / 2, tankW / 2); b.y = rand(floorY, rest); }
   const dpr = Math.min(window.devicePixelRatio || 1, 2); crk.width = W * dpr; crk.height = H * dpr; cx2.setTransform(dpr, 0, 0, dpr, 0, 0);
   const radius = Math.hypot(W, H) / 2;
@@ -345,6 +378,7 @@ function step(dt) {
   // bodies
   if (freeze > .6) return;
   for (const b of bodies) {
+    if (!b.mesh.visible) continue;
     const s = surfAt(b.x), f = clamp((s - (b.y - b.r)) / (2 * b.r), 0, 1);
     const sl = (surfAt(b.x + .4) - surfAt(b.x - .4)) / .8;
     let ax = -accS.x * .6 - sl * G * f * .5, ay = -G + G * f / b.dens - accS.y * .6;
@@ -356,7 +390,7 @@ function step(dt) {
     const tgtA = b.kind === 'float' ? Math.atan(sl) * f : 0;
     b.av += ((tgtA - b.a) * (b.kind === 'float' ? 8 : 3) - accS.x * .08) * dt; b.av *= Math.exp(-2 * dt); b.a += b.av * dt;
     if (b.y - b.r < floorY) { b.y = floorY + b.r; if (b.vy < 0) b.vy *= -.25; b.vx *= Math.exp(-3 * dt); }
-    const half = tankW / 2 - b.r - .2; if (b.x < -half) { b.x = -half; b.vx = Math.abs(b.vx) * .4; } if (b.x > half) { b.x = half; b.vx = -Math.abs(b.vx) * .4; }
+    const half = Wv / 2 - Math.max(b.r, b.mesh.geometry.parameters.width / 2 || 0) - .2; if (b.x < -half) { b.x = -half; b.vx = Math.abs(b.vx) * .4; } if (b.x > half) { b.x = half; b.vx = -Math.abs(b.vx) * .4; }
     const top = Hv / 2 - b.r; if (b.y > top) { b.y = top; b.vy = -Math.abs(b.vy) * .3; }
     const above = b.y > s;
     if (above !== b.above && freeze < .3) { v[c] += b.vy * .6; if (c > 0) v[c - 1] += b.vy * .3; if (c < N - 1) v[c + 1] += b.vy * .3; if (Math.abs(b.vy) > 3) for (let q = 0; q < 6; q++) spawnDrop(b.x + rand(-.6, .6), s, rand(-2, 2), Math.abs(b.vy) * rand(.3, .7)); }
@@ -364,7 +398,7 @@ function step(dt) {
   }
   for (let i = 0; i < bodies.length; i++) for (let j = i + 1; j < bodies.length; j++) {
     const A = bodies[i], B = bodies[j], ex = B.x - A.x, ey = B.y - A.y, dd2 = Math.hypot(ex, ey) || .001, mn = A.r + B.r;
-    if (dd2 >= mn) continue;
+    if (dd2 >= mn || !A.mesh.visible || !B.mesh.visible) continue;
     const nx = ex / dd2, ny = ey / dd2, ov = mn - dd2, ta = A.m + B.m;
     A.x -= nx * ov * B.m / ta; A.y -= ny * ov * B.m / ta; B.x += nx * ov * A.m / ta; B.y += ny * ov * A.m / ta;
     const rv = (B.vx - A.vx) * nx + (B.vy - A.vy) * ny;
@@ -406,7 +440,7 @@ function drawCracks() {
   }
 }
 const seaSurf = new T.Color(0x8ff2e2), iceSurf = new T.Color(0xf2fbff);
-let t = 0, tPrev = performance.now(), accum = 0;
+let t = 0, tPrev = performance.now(), accum = 0, lastTick = 0;
 function frame(now) {
   if (!active) return;
   const dt = Math.min(.05, (now - tPrev) / 1000); tPrev = now; t += dt; accum += dt;
@@ -427,6 +461,7 @@ function frame(now) {
   snow.material.opacity = winterVis * .85;
 
   tank.position.set(off.x, off.y, 0);
+  if (freeze < .7 && t - lastTick > .12) { lastTick = t; tickReading(t); }
   updWater();
   const live = 1 - Math.min(1, freeze * 1.4);
   for (const b of bodies) {
