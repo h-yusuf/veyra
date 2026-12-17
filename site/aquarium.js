@@ -250,6 +250,31 @@ const crab = { g: new T.Group(), legs: [], x: 0, y: 0, vy: 0, dir: 1 };
   crab.g.position.z = 1.4; tank.add(crab.g);
 }
 
+/* ---------- chip jellyfish: its pulse follows the CPU ring ---------- */
+const chipTex = ctex(256, 256, x => {
+  rr(x, 40, 40, 176, 176, 26); x.fillStyle = '#14292c'; x.fill();
+  x.fillStyle = mint;
+  for (let i = 0; i < 4; i++) { const p = 70 + i * 38; x.fillRect(p, 18, 12, 24); x.fillRect(p, 214, 12, 24); x.fillRect(18, p, 24, 12); x.fillRect(214, p, 24, 12); }
+  x.strokeStyle = mint; x.lineWidth = 10; x.lineCap = x.lineJoin = 'round'; x.beginPath();
+  [[72, 128], [104, 128], [118, 100], [138, 160], [156, 112], [184, 128]].forEach(([a, b], i) => i ? x.lineTo(a, b) : x.moveTo(a, b));
+  x.stroke();
+});
+const jelly = { g: new T.Group(), arms: [], x: 0, y: 0, ph: 0 };
+{
+  const bell = new T.Mesh(new T.SphereGeometry(.85, 24, 12, 0, Math.PI * 2, 0, Math.PI / 2), new T.MeshStandardMaterial({ color: 0x9ff5e6, transparent: true, opacity: .32, roughness: .2, emissive: 0x2a8f86, emissiveIntensity: .4, side: T.DoubleSide, depthWrite: false }));
+  bell.scale.y = .9;
+  const chip = new T.Mesh(new T.PlaneGeometry(.9, .9), new T.MeshBasicMaterial({ map: chipTex, transparent: true }));
+  chip.position.set(0, .32, .3);
+  jelly.g.add(bell, chip);
+  const armMat = new T.MeshBasicMaterial({ color: 0xa3f5e8, transparent: true, opacity: .55, side: T.DoubleSide, depthWrite: false });
+  for (let i = 0; i < 6; i++) {
+    const g = new T.PlaneGeometry(.06, 1.7, 1, 10); g.translate(0, -.85, 0);
+    const m = new T.Mesh(g, armMat); m.position.set(-.6 + i * .24, 0, rand(-.2, .2)); jelly.g.add(m);
+    jelly.arms.push({ m, base: g.attributes.position.array.slice(), ph: i * .7 });
+  }
+  tank.add(jelly.g);
+}
+
 /* ---------- particles ---------- */
 function points(n, size, color, op, parent) {
   const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(n * 3).fill(-999), 3));
@@ -342,7 +367,7 @@ function layout() {
   cam.aspect = asp; cam.position.set(0, .6, Hv / 2 / tanH); cam.lookAt(0, 0, 0); cam.updateProjectionMatrix();
   R.setSize(W, H, false);
   tankW = Wv + 1; dx = tankW / (N - 1); floorY = -Hv / 2 + Hv * (asp < .8 ? .17 : .08); rest = -Hv / 2 + Hv * .45;
-  build(); placeBodies(); for (const b of bodies) if (b.wide) b.mesh.visible = asp >= .8; placeFish(); placeSnow(); crab.x = -tankW * .36; crab.y = floorY + .32; crab.vy = 0;
+  build(); placeBodies(); for (const b of bodies) if (b.wide) b.mesh.visible = asp >= .8; placeFish(); placeSnow(); crab.x = -tankW * .36; crab.y = floorY + .32; crab.vy = 0; jelly.x = tankW * .24; jelly.y = (floorY + rest) / 2;
   for (const b of bd) { b.x = rand(-tankW / 2, tankW / 2); b.y = rand(floorY, rest); }
   const dpr = Math.min(window.devicePixelRatio || 1, 2); crk.width = W * dpr; crk.height = H * dpr; cx2.setTransform(dpr, 0, 0, dpr, 0, 0);
   const radius = Math.hypot(W, H) / 2;
@@ -493,8 +518,21 @@ function frame(now) {
     crab.legs.forEach((l, i) => { l.rotation.z = l._b + Math.sin(t * 16 + i * 1.7) * (walking || crab.y > ground ? .35 : .05) * live; });
   }
   crab.g.position.set(crab.x, crab.y || floorY + .32, 1.4);
+  if (live > 0) {
+    jelly.ph += dt * (1.2 + reading.cpu * 4) * live; // a busier CPU ring makes it pulse faster
+    const pulse = Math.max(0, Math.sin(jelly.ph));
+    jelly.y = clamp(jelly.y + (pulse * 1.6 - .45) * dt * live, floorY + 2.2, rest - 1.4);
+    jelly.x = clamp(jelly.x + Math.sin(t * .15) * .35 * dt * live, -tankW / 2 + 1.5, tankW / 2 - 1.5);
+    jelly.g.scale.set(1 + pulse * .1, 1 - pulse * .14, 1);
+    for (const a of jelly.arms) {
+      const p = a.m.geometry.attributes.position;
+      for (let k = 0; k < p.count; k++) { const yr = -a.base[k * 3 + 1] / 1.7; p.setX(k, a.base[k * 3] + Math.sin(jelly.ph * .8 + a.ph - yr * 3) * .22 * yr); }
+      p.needsUpdate = true;
+    }
+  }
+  jelly.g.position.set(jelly.x, jelly.y, -1.6);
   const pB = bub.geometry.attributes.position;
-  bd.forEach((b, i) => { if (live > 0) { b.y += b.s * dt * live; b.x += Math.sin(t * 2 + i) * .2 * dt; } if (b.y > surfAt(b.x) - .1) { b.x = rand(-tankW / 2, tankW / 2); b.y = floorY + .2; } pB.setXYZ(i, b.x, b.y, b.z); }); pB.needsUpdate = true;
+  bd.forEach((b, i) => { if (live > 0) { b.y += b.s * (1 + reading.speed / 120) * dt * live; b.x += Math.sin(t * 2 + i) * .2 * dt; } if (b.y > surfAt(b.x) - .1) { b.x = rand(-tankW / 2, tankW / 2); b.y = floorY + .2; } pB.setXYZ(i, b.x, b.y, b.z); }); pB.needsUpdate = true;
   const pD = drops.geometry.attributes.position;
   dd.forEach((d, i) => { if (d.on) { d.vy -= G * dt; d.x += d.vx * dt; d.y += d.vy * dt; if (d.vy < 0 && d.y < surfAt(d.x)) d.on = false; } pD.setXYZ(i, d.on ? d.x : 0, d.on ? d.y : -999, d.z); }); pD.needsUpdate = true;
   if (winterVis > .01) { const pS = snow.geometry.attributes.position; sd.forEach((s, i) => { s.y -= s.s * dt; s.x += Math.sin(t + s.ph) * .2 * dt; if (s.y < -Hv / 2) { s.y = Hv / 2; s.x = rand(-Wv / 2, Wv / 2); } pS.setXYZ(i, s.x, s.y, s.z); }); pS.needsUpdate = true; }
