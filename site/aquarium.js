@@ -147,6 +147,7 @@ function tickReading(t) {
   const run = t % 9; // a speed test: ramp, hold with jitter, settle
   reading.speed = run < 2 ? 312 * run / 2 : run < 6 ? 300 + 22 * Math.sin(t * 5) : 312 * Math.max(0, 1 - (run - 6) / 1.5);
   reading.down = 3.2 + 2.4 * (Math.sin(t * 1.1) * .5 + .5);
+  reading.temp = Math.round(60 + 7 * Math.sin(t * .25));
   for (const tex of liveTex) tex._redraw();
 }
 document.fonts.ready.then(() => {
@@ -237,6 +238,14 @@ for (const c of fishCols) {
   g.add(body, tail, eye); g.scale.setScalar(rand(.7, 1.05)); tank.add(g);
   fish.push({ g, tail, x: 0, y: 0, z: rand(-2.2, 1.6), dir: Math.random() < .5 ? -1 : 1, sp: rand(1, 2.2), ty: 0, ph: rand(0, 6), turn: 0 });
 }
+// Five fish carry a Veyra module; tapping one names what that module shows.
+const modules = [['CPU', 'Load, temperature', 'and top processes.'], ['RAM', 'Memory pressure,', 'swap and top apps.'], ['Disk', 'Free space,', 'reads and writes.'], ['Network', 'Live speeds and', 'a built-in speed test.'], ['Battery', 'Charge, health', 'and power draw.']];
+modules.forEach(([name], i) => {
+  const tex = ctex(220, 84, (x, w, hh) => { rr(x, 3, 3, w - 6, hh - 6, 38); x.fillStyle = 'rgba(16,32,35,.9)'; x.fill(); x.strokeStyle = mint; x.lineWidth = 4; x.stroke(); x.fillStyle = ink; x.font = '600 38px Inter, system-ui, sans-serif'; x.textAlign = 'center'; x.textBaseline = 'middle'; x.fillText(name, w / 2, hh / 2 + 2); });
+  const badge = new T.Mesh(new T.PlaneGeometry(1.05, .4), new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+  badge.renderOrder = 5; tank.add(badge); fish[i].badge = badge; fish[i].module = modules[i];
+  document.fonts.ready.then(() => tex._redraw());
+});
 function placeFish() { for (const f of fish) { f.x = rand(-tankW / 2.5, tankW / 2.5); f.y = f.ty = rand(floorY + 1, rest - 1); } }
 const crab = { g: new T.Group(), legs: [], x: 0, y: 0, vy: 0, dir: 1 };
 {
@@ -247,7 +256,25 @@ const crab = { g: new T.Group(), legs: [], x: 0, y: 0, vy: 0, dir: 1 };
     const eye = new T.Mesh(new T.SphereGeometry(.07, 8, 6), new T.MeshBasicMaterial({ color: 0x050505 })); eye.position.set(s * .18, .38, .3); crab.g.add(eye);
     for (let i = 0; i < 3; i++) { const leg = new T.Mesh(new T.CylinderGeometry(.04, .04, .55, 5), cm); leg.position.set(s * .7, -.12, (i - 1) * .3); leg.rotation.z = s * 1; leg._b = s * 1; crab.g.add(leg); crab.legs.push(leg); }
   }
+  const pack = new T.Group(); pack.position.set(0, .5, 0); pack.rotation.z = .08;
+  const shell = new T.Mesh(new T.BoxGeometry(.64, .34, .28), new T.MeshStandardMaterial({ color: 0x1a3033, roughness: .5 }));
+  const charge = new T.Mesh(new T.BoxGeometry(.5, .22, .3), new T.MeshStandardMaterial({ color: 0x5ee8ce, emissive: 0x5ee8ce, emissiveIntensity: .6 }));
+  const cap = new T.Mesh(new T.BoxGeometry(.07, .14, .14), shell.material); cap.position.x = .35;
+  pack.add(shell, charge, cap); crab.g.add(pack);
   crab.g.position.z = 1.4; tank.add(crab.g);
+}
+
+/* ---------- cooling fan on the sand: it spins with the menu bar temperature ---------- */
+const fan = { g: new T.Group(), rotor: new T.Group(), x: 0, spin: 0 };
+{
+  const metal = new T.MeshStandardMaterial({ color: 0x3c5558, roughness: .45, metalness: .3 });
+  const stand = new T.Mesh(new T.CylinderGeometry(.08, .16, 1.3, 8), metal); stand.position.y = .65;
+  const ring = new T.Mesh(new T.TorusGeometry(.92, .07, 8, 40), metal); ring.position.y = 1.5;
+  const hub = new T.Mesh(new T.CylinderGeometry(.16, .16, .14, 16), new T.MeshStandardMaterial({ color: 0xa3f5e8, emissive: 0x2a8f86, emissiveIntensity: .5 })); hub.rotation.x = Math.PI / 2;
+  const bladeMat = new T.MeshStandardMaterial({ color: 0x8fd9cc, roughness: .35, transparent: true, opacity: .85, side: T.DoubleSide });
+  for (let i = 0; i < 5; i++) { const b = new T.Mesh(new T.PlaneGeometry(.26, .74), bladeMat); b.geometry.translate(0, .45, 0); b.rotation.set(0, .5, i * Math.PI * 2 / 5); fan.rotor.add(b); }
+  fan.rotor.add(hub); fan.rotor.position.y = 1.5;
+  fan.g.add(stand, ring, fan.rotor); tank.add(fan.g);
 }
 
 /* ---------- chip jellyfish: its pulse follows the CPU ring ---------- */
@@ -302,19 +329,21 @@ function spawnShards() {
 
 /* ---------- shake input ---------- */
 const off = { x: 0, y: 0 }, offV = { x: 0, y: 0 }, tgt = { x: 0, y: 0 }, accS = { x: 0, y: 0 };
-let pointer = null, grab = false, last = null, autoShake = 0, energy = 0;
+let pointer = null, grab = false, last = null, moved = 0, hintT = 0, autoShake = 0, energy = 0;
 const wpp = () => Hv / H;
 cv.addEventListener('pointerdown', event => {
   if (pointer !== null || event.button !== 0) return;
   pointer = event.pointerId;
   grab = true;
   last = [event.clientX, event.clientY];
+  moved = 0;
   cv.setPointerCapture(pointer);
   document.body.classList.add('grabbing');
 });
 cv.addEventListener('pointermove', event => {
   if (event.pointerId !== pointer) return;
   const dxp = event.clientX - last[0], dyp = event.clientY - last[1];
+  moved += Math.abs(dxp) + Math.abs(dyp);
   last = [event.clientX, event.clientY];
   tgt.x = clamp(tgt.x + dxp * wpp(), -4.5, 4.5);
   tgt.y = clamp(tgt.y - dyp * wpp(), -2.2, 2.2);
@@ -325,6 +354,17 @@ function release(event) {
   grab = false;
   tgt.x = tgt.y = 0;
   document.body.classList.remove('grabbing');
+  if (event.type === 'pointerup' && moved < 6) tapFish(event);
+}
+const ray = new T.Raycaster();
+function tapFish(event) {
+  const { left, top } = cv.getBoundingClientRect();
+  ray.setFromCamera(new T.Vector2((event.clientX - left) / W * 2 - 1, 1 - (event.clientY - top) / H * 2), cam);
+  const f = fish.find(f => f.badge && ray.intersectObjects([f.g, f.badge], true).length);
+  if (!f || winter) return;
+  const key = 'fish:' + f.module[0];
+  hint(key, f.module[0] + ' · ' + f.module[1], f.module[2]);
+  clearTimeout(hintT); hintT = setTimeout(() => { if (hintKey === key) defaultHint(); }, 4000);
 }
 cv.addEventListener('pointerup', release);
 cv.addEventListener('pointercancel', release);
@@ -367,7 +407,7 @@ function layout() {
   cam.aspect = asp; cam.position.set(0, .6, Hv / 2 / tanH); cam.lookAt(0, 0, 0); cam.updateProjectionMatrix();
   R.setSize(W, H, false);
   tankW = Wv + 1; dx = tankW / (N - 1); floorY = -Hv / 2 + Hv * (asp < .8 ? .17 : .08); rest = -Hv / 2 + Hv * .45;
-  build(); placeBodies(); for (const b of bodies) if (b.wide) b.mesh.visible = asp >= .8; placeFish(); placeSnow(); crab.x = -tankW * .36; crab.y = floorY + .32; crab.vy = 0; jelly.x = tankW * .24; jelly.y = (floorY + rest) / 2;
+  build(); placeBodies(); for (const b of bodies) if (b.wide) b.mesh.visible = asp >= .8; placeFish(); placeSnow(); crab.x = -tankW * .36; crab.y = floorY + .32; crab.vy = 0; jelly.x = tankW * .24; jelly.y = (floorY + rest) / 2; fan.x = tankW * .34; fan.g.position.set(fan.x, floorY - .05, -1.3);
   for (const b of bd) { b.x = rand(-tankW / 2, tankW / 2); b.y = rand(floorY, rest); }
   const dpr = Math.min(window.devicePixelRatio || 1, 2); crk.width = W * dpr; crk.height = H * dpr; cx2.setTransform(dpr, 0, 0, dpr, 0, 0);
   const radius = Math.hypot(W, H) / 2;
@@ -509,6 +549,7 @@ function frame(now) {
     }
     f.turn += ((f.dir > 0 ? 0 : Math.PI) - f.turn) * Math.min(1, dt * 5 * live);
     f.g.position.set(f.x, f.y, f.z); f.g.rotation.y = f.turn;
+    if (f.badge) f.badge.position.set(f.x, f.y + .5, f.z + .3);
   }
   if (live > 0) {
     const ground = floorY + .32, walking = Math.sin(t * .5) > 0;
@@ -531,8 +572,10 @@ function frame(now) {
     }
   }
   jelly.g.position.set(jelly.x, jelly.y, -1.6);
+  fan.spin += ((reading.temp - 48) * .45 * live - fan.spin) * Math.min(1, dt * 2); // hotter reading, faster fan
+  fan.rotor.rotation.z -= fan.spin * dt;
   const pB = bub.geometry.attributes.position;
-  bd.forEach((b, i) => { if (live > 0) { b.y += b.s * (1 + reading.speed / 120) * dt * live; b.x += Math.sin(t * 2 + i) * .2 * dt; } if (b.y > surfAt(b.x) - .1) { b.x = rand(-tankW / 2, tankW / 2); b.y = floorY + .2; } pB.setXYZ(i, b.x, b.y, b.z); }); pB.needsUpdate = true;
+  bd.forEach((b, i) => { if (live > 0) { b.y += b.s * (1 + reading.speed / 120) * dt * live; b.x += Math.sin(t * 2 + i) * .2 * dt; const fx = b.x - fan.x; if (Math.abs(fx) < 2.6 && b.y < floorY + 4) b.x += Math.sign(fx) * fan.spin * .12 * dt; } if (b.y > surfAt(b.x) - .1) { b.x = rand(-tankW / 2, tankW / 2); b.y = floorY + .2; } pB.setXYZ(i, b.x, b.y, b.z); }); pB.needsUpdate = true;
   const pD = drops.geometry.attributes.position;
   dd.forEach((d, i) => { if (d.on) { d.vy -= G * dt; d.x += d.vx * dt; d.y += d.vy * dt; if (d.vy < 0 && d.y < surfAt(d.x)) d.on = false; } pD.setXYZ(i, d.on ? d.x : 0, d.on ? d.y : -999, d.z); }); pD.needsUpdate = true;
   if (winterVis > .01) { const pS = snow.geometry.attributes.position; sd.forEach((s, i) => { s.y -= s.s * dt; s.x += Math.sin(t + s.ph) * .2 * dt; if (s.y < -Hv / 2) { s.y = Hv / 2; s.x = rand(-Wv / 2, Wv / 2); } pS.setXYZ(i, s.x, s.y, s.z); }); pS.needsUpdate = true; }
