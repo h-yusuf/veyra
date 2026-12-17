@@ -224,7 +224,7 @@ addBody(widget(gaugeTex, 2.625, 1.875), 1.05, .7, 'float', .12, -.6);
 addBody(widget(barTex, 4.6, .6), .95, .45, 'float', .36, -1.4);
 addBody(widget(batteryTex, 1.875, .875), .7, .55, 'float', -.43, .8);
 bodies.at(-2).wide = bodies.at(-1).wide = true; // the menu bar strip and battery only fit a wide tank
-function placeBodies() { for (const b of bodies) { b.x = b.fx * tankW; b.y = b.kind === 'letter' ? floorY + b.r : rest - .1; b.vx = b.vy = b.av = 0; b.a = b.kind === 'letter' ? rand(-.12, .12) : 0; } }
+function placeBodies() { for (const b of bodies) { b.x = b.kind === 'letter' ? Math.sign(b.fx) * Math.max(Math.abs(b.fx) * tankW, 2.95) : b.fx * tankW; b.y = b.kind === 'letter' ? floorY + b.r : rest - .1; b.vx = b.vy = b.av = 0; b.a = b.kind === 'letter' ? rand(-.12, .12) : 0; } }
 
 /* ---------- fish + crab ---------- */
 const fish = [];
@@ -400,14 +400,21 @@ function shatter() {
 /* ---------- layout ---------- */
 const crk = document.getElementById('cracks'), cx2 = crk.getContext('2d');
 let frost;
+const layoutRay = new T.Raycaster();
 function layout() {
   if (!active) return;
   W = cv.clientWidth; H = cv.clientHeight; const asp = W / H;
-  Hv = Math.max(19, (asp < .8 ? 18 : 26) / asp); Wv = Hv * asp;
+  const tall = asp < .8; // phones and portrait tablets: zoom in and raise the water
+  Hv = tall ? clamp(W / 30, 12.5, 17) / asp : Math.max(19, 26 / asp); Wv = Hv * asp;
   cam.aspect = asp; cam.position.set(0, .6, Hv / 2 / tanH); cam.lookAt(0, 0, 0); cam.updateProjectionMatrix();
   R.setSize(W, H, false);
-  tankW = Wv + 1; dx = tankW / (N - 1); floorY = -Hv / 2 + Hv * (asp < .8 ? .17 : .08); rest = -Hv / 2 + Hv * .45;
-  build(); placeBodies(); for (const b of bodies) if (b.wide) b.mesh.visible = asp >= .8; placeFish(); placeSnow(); crab.x = -tankW * .36; crab.y = floorY + .32; crab.vy = 0; jelly.x = tankW * .24; jelly.y = (floorY + rest) / 2; fan.x = tankW * .34; fan.g.position.set(fan.x, floorY - .05, -1.3);
+  tankW = Wv + 1; dx = tankW / (N - 1); floorY = -Hv / 2 + Hv * (tall ? .1 : .08); rest = -Hv / 2 + Hv * .45;
+  if (tall) { // raise the water until floating cards almost touch the download line
+    const below = document.querySelector('.hero').getBoundingClientRect().bottom + 12, hit = new T.Vector3();
+    cam.updateMatrixWorld(); layoutRay.setFromCamera(new T.Vector2(0, 1 - below / H * 2), cam);
+    if (layoutRay.ray.intersectPlane(new T.Plane(new T.Vector3(0, 0, 1), 0), hit)) rest = Math.max(rest, hit.y - 1);
+  }
+  build(); placeBodies(); for (const b of bodies) if (b.wide) b.mesh.visible = !tall; placeFish(); for (const f of fish) f.g.visible = !tall || !!f.badge; placeSnow(); crab.x = tankW * (tall ? .3 : -.36); crab.y = floorY + .32; crab.vy = 0; jelly.x = tankW * .24; jelly.y = (floorY + rest) / 2; fan.x = tankW * .34; fan.g.position.set(fan.x, floorY - .05, -1.3);
   for (const b of bd) { b.x = rand(-tankW / 2, tankW / 2); b.y = rand(floorY, rest); }
   const dpr = Math.min(window.devicePixelRatio || 1, 2); crk.width = W * dpr; crk.height = H * dpr; cx2.setTransform(dpr, 0, 0, dpr, 0, 0);
   const radius = Math.hypot(W, H) / 2;
